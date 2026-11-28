@@ -83,6 +83,21 @@ export function settleOverlaps(p:Project,ids:Iterable<string>,mode:'stack'|'adja
   }
   return clips===p.clips?p:{...p,tracks,clips};
 }
+/** Where a clip (or a group moved as one block) dragged onto a track lands when it would overlap a
+ * neighbour: if its middle is over an empty span long enough to hold it, the nearest position inside
+ * that span. Putting a clip back into the hole it came from therefore works from anywhere over the
+ * hole. Without this, a drop a few pixels off, or a snap to the far edge of a short neighbour, counted
+ * as an overlap and sent the clip to another track. A block whose middle is over another clip, or over
+ * a span too short for it, is left where it is (it stacks on another track as before). */
+export function settleIntoGap(clips:readonly Clip[],trackId:string,start:number,duration:number,except:ReadonlySet<string>):number {
+  const others=clips.filter(c=>c.trackId===trackId&&!except.has(c.id)),end=start+duration;
+  if(!others.some(c=>c.start<end-1e-6&&c.start+c.duration>start+1e-6))return start;
+  const middle=start+duration/2;let from=0,to=Infinity;
+  for(const c of others){const stop=c.start+c.duration;if(c.start<middle&&stop>middle)return start;if(stop<=middle)from=Math.max(from,stop);else to=Math.min(to,c.start);}
+  if(to-from<duration-1e-6)return start;
+  // A span exactly as long as the block (the hole a clip left) takes it at its start, whatever the rounding.
+  return to-from-duration<1e-6?from:Math.min(Math.max(start,from),to-duration);
+}
 /** CapCut drops a track once its last clip leaves it. Tracks that were already empty stay
  * (a track added from the menu, say), and one picture track always remains. */
 export function pruneEmptiedTracks(before:Project,after:Project):Project {

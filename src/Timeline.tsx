@@ -5,7 +5,7 @@ import type {Clip,MediaAsset,Project,Track,Transition} from '../shared/types';
 import {localizeEnvelope,projectDuration,trimClip,uid} from '../shared/project';
 import {clipSourceTime,clipTimelineTime,speedPercent} from '../shared/speed';
 import {clamp,fileUrl,shortTime,minClipDuration,keyBelongsToField,type Change} from './editor';
-import {frameTime,moveDelta,tickSpacing,visibleTimelineClips,gapAt,closeGap,closeAllGaps,trackGapCount,finishClipMove} from './timeline-model';
+import {frameTime,moveDelta,tickSpacing,visibleTimelineClips,gapAt,closeGap,closeAllGaps,trackGapCount,finishClipMove,settleIntoGap} from './timeline-model';
 import {compileTransitions,type CompiledTransition} from '../shared/transitions';
 import {transitionNames} from './TransitionEditor';
 import {Modal} from './Dialogs';
@@ -88,7 +88,11 @@ export default function Timeline({selectedTransitionId,onSelectTransition,onAddT
     const chosenSet=new Set(chosen),originals=project.clips.filter(c=>chosenSet.has(c.id)&&!project.tracks.find(t=>t.id===c.trackId)?.locked),x=e.clientX,y0=e.clientY,initialScroll=scroll.current?.scrollLeft||0,before=project;let started=false,zone:'top'|'bottom'|null=null;
     const points=[0,time,...(project.markers||[]).map(m=>m.time),...project.clips.filter(c=>!chosenSet.has(c.id)).flatMap(c=>[c.start,c.start+c.duration])];
     const move=(event:PointerEvent)=>{const delta=(event.clientX-x+(scroll.current?.scrollLeft||0)-initialScroll)/zoom;if(!started&&Math.hypot(event.clientX-x,event.clientY-y0)<3)return;if(!started){checkpoint();started=true;setDragging(true);}let updates:Clip[]=[];try{
-      if(mode==='move') {const moved=moveDelta(project.clips,chosen,delta,points,8/zoom,project.fps,snap&&!event.altKey);setGuide(moved.guide);const under=document.elementFromPoint(event.clientX,event.clientY)?.closest<HTMLElement>('[data-track-id]');const target=project.tracks.find(t=>t.id===under?.dataset.trackId);const el=scroll.current,last=offsets.at(-1);if(el&&last){const y=event.clientY-el.getBoundingClientRect().top+el.scrollTop,next=y<offsets[0].top?'top':y>last.top+last.height?'bottom':null;if(next!==zone){zone=next;setNewTrackZone(next);}}updates=originals.map(c=>({...c,start:Math.max(0,c.start+moved.delta),trackId:originals.length===1&&target&&!target.locked&&target.type===track?.type?target.id:c.trackId}));}
+      if(mode==='move') {const moved=moveDelta(project.clips,chosen,delta,points,8/zoom,project.fps,snap&&!event.altKey);setGuide(moved.guide);const under=document.elementFromPoint(event.clientX,event.clientY)?.closest<HTMLElement>('[data-track-id]');const target=project.tracks.find(t=>t.id===under?.dataset.trackId);const el=scroll.current,last=offsets.at(-1);if(el&&last){const y=event.clientY-el.getBoundingClientRect().top+el.scrollTop,next=y<offsets[0].top?'top':y>last.top+last.height?'bottom':null;if(next!==zone){zone=next;setNewTrackZone(next);}}updates=originals.map(c=>({...c,start:Math.max(0,c.start+moved.delta),trackId:originals.length===1&&target&&!target.locked&&target.type===track?.type?target.id:c.trackId}));
+        // Over an empty span that can hold it, the block goes into that span instead of overlapping a
+        // neighbour (which would send it to another track on release): a clip dragged back to the
+        // hole it left fits again without pixel-exact aim.
+        const lane=updates[0]?.trackId;if(lane&&updates.every(c=>c.trackId===lane)){const movedIds=new Set(updates.map(c=>c.id)),from=Math.min(...updates.map(c=>c.start)),length=Math.max(...updates.map(c=>c.start+c.duration))-from,fitted=settleIntoGap(project.clips,lane,from,length,movedIds),shift=fitted-from;if(Math.abs(shift)>1e-9){updates=updates.map(c=>({...c,start:c.start+shift}));setGuide(project.clips.some(c=>c.trackId===lane&&!movedIds.has(c.id)&&Math.abs(c.start+c.duration-fitted)<1e-6)?fitted:fitted+length);}}}
       else if(mode==='left'){const source=clipMap.get(clip.mediaId||''),unlimited=clip.text!==undefined||source?.kind==='image',same=project.clips.filter(c=>c.trackId===clip.trackId&&c.id!==clip.id),end=clip.start+clip.duration,followers=same.filter(c=>c.start>=end-1e-6);
         if(delta<0&&same.some(c=>Math.abs(c.start+c.duration-clip.start)<=1e-6)){
           // Lengthening the head of a clip packed against the one before it (CapCut's magnetic
