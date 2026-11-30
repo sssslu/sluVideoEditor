@@ -3,6 +3,11 @@ import {audioTrackEnabled} from './effects';
 
 export const LOUDNESS_TARGET=-16;
 export const LOUDNESS_PEAK=-1;
+/** How far a matched clip's true peak may go over full scale. The preview and every export end in a
+ * limiter that takes such short peaks down, so matching aims for the same loudness on every clip.
+ * With a ceiling at -1 dBTP about half of plain speech clips (peak 15 to 19 dB above their loudness)
+ * came out quieter than the target and the result was not even. */
+export const LOUDNESS_PEAK_ALLOWANCE=3;
 export type LoudnessSkip='locked'|'muted'|'no-audio'|'silent'|'short';
 export interface LoudnessItem {clipId:string;volume?:number;integrated?:number;truePeak?:number;limited?:'peak'|'volume';skip?:LoudnessSkip}
 export interface LoudnessResult {items:LoudnessItem[]}
@@ -32,7 +37,7 @@ export function loudnessSignature(project:Project,ids:readonly string[]):string{
 export function matchedVolume(volume:number,integrated:number,truePeak:number):Pick<LoudnessItem,'volume'|'limited'>{
   if(!Number.isFinite(volume)||volume<=0||volume>8||!Number.isFinite(integrated)||!Number.isFinite(truePeak))throw new Error('음량 측정값이 올바르지 않습니다.');
   // FFmpeg reports two decimal places; retain one extra hundredth of peak headroom.
-  const targetGain=LOUDNESS_TARGET-integrated,peakGain=LOUDNESS_PEAK-truePeak-.01,volumeGain=20*Math.log10(8/volume),gain=Math.min(targetGain,peakGain,volumeGain);
+  const targetGain=LOUDNESS_TARGET-integrated,peakGain=LOUDNESS_PEAK_ALLOWANCE-truePeak-.01,volumeGain=20*Math.log10(8/volume),gain=Math.min(targetGain,peakGain,volumeGain);
   return {volume:Math.min(8,volume*10**(gain/20)),limited:gain<targetGain-.01?(peakGain<=volumeGain?'peak':'volume'):undefined};
 }
 

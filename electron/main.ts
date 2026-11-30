@@ -16,6 +16,7 @@ import { speechEnvelope } from './speech-envelope';
 import { projectDuration as timelineDuration } from '../shared/project';
 import {stabilizeMedia} from './stabilization';
 import {exportLog} from './export-log';
+import {audioProfile} from './audio-profile';
 import {reverseMedia,type ReverseOptions} from './reverse';
 import {trackMedia} from './tracking';
 import {TrackingProcess} from './tracking-process';
@@ -404,6 +405,11 @@ function setupIPC(){
     for(const {clip,skip} of selection)if(!skip)checkMedia(media.get(clip.mediaId!)!);
     if(!selection.some(item=>!item.skip))throw new Error('잠기거나 음소거되지 않은, 소리가 있는 클립을 선택하세요.');
     return {jobId:startJob('loudness',async(signal,progress)=>{const loudness=await measureSelectionLoudness(project,ids,engine,progress,signal);return {loudness,message:loudnessSummary(loudness,false)};})};
+  });
+  // Read-only and cached: the timeline asks once per source for its waveform and loudness data.
+  handler('media:audio-profile',async(media:MediaAsset)=>{
+    checkMedia(media);if(!media.hasAudio||!existsSync(media.path))return null;
+    try{return await audioProfile(media.path,engine);}catch{return null;}
   });
   handler('media:proxy',async(media:MediaAsset)=>{
     checkMedia(media);

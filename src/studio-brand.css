@@ -294,6 +294,11 @@ input[type=range] {
 }
 .waveform, .clip-audio .waveform {
   fill: #a2b7a8;
+  color: #a2b7a8;
+}
+.timeline-loudness {
+  color: #c9d4cc;
+  font-variant-numeric: tabular-nums;
 }
 .track-audio .track-icon{
   color: #a2b7a8;

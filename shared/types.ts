@@ -118,6 +118,8 @@ export interface StudioAPI {
   reverseMedia(media:MediaAsset,options:ReverseOptions):Promise<{jobId:string}>;
   combineClips(project:Project,clipIds:string[]):Promise<{jobId:string}>;
   matchLoudness(project:Project,clipIds:string[]):Promise<{jobId:string}>;
+  /** Detailed peaks and loudness of a source's audio (see shared/audio-profile.ts); null when it has none or cannot be read. */
+  audioProfile(media:MediaAsset):Promise<{peaks:Uint8Array;power:Float32Array}|null>;
   removePersonBackground(media:MediaAsset,options:PersonCutoutOptions):Promise<{jobId:string}>;
   enhancementInfo(request?:EnhancementRequest):Promise<EnhancementInfo>;
   installEnhancementEngine():Promise<{jobId:string}>;

@@ -11,7 +11,9 @@ const fixture=()=>{
 
 test('loudness matching targets integrated volume while respecting true peaks and existing 800% range',()=>{
   const normal=matchedVolume(.5,-22,-14);assert.ok(Math.abs(normal.volume!-.5*10**(6/20))<1e-12);assert.equal(normal.limited,undefined);
-  const peak=matchedVolume(1,-25,-3);assert.equal(peak.limited,'peak');assert.ok(-3+20*Math.log10(peak.volume!)<=-1);assert.ok(peak.volume!<1.26);
+  // A peak may go up to 3 dB over full scale (the output limiter takes it down); beyond that the clip is matched lower.
+  const even=matchedVolume(1,-22,-4);assert.equal(even.limited,undefined);assert.ok(Math.abs(even.volume!-10**(6/20))<1e-12);
+  const peak=matchedVolume(1,-25,-3);assert.equal(peak.limited,'peak');assert.ok(-3+20*Math.log10(peak.volume!)<=3);assert.ok(peak.volume!<2&&peak.volume!>1.9);
   const capped=matchedVolume(1,-50,-40);assert.ok(Math.abs(capped.volume!-8)<1e-12);assert.equal(capped.limited,'volume');
   const hot=matchedVolume(2,-10,3);assert.equal(hot.limited,undefined);assert.ok(Math.abs(hot.volume!-2*10**(-6/20))<1e-12);
   for(const values of [[0,-20,-3],[9,-20,-3],[1,NaN,-3],[1,-Infinity,-3],[1,-20,Infinity]])assert.throws(()=>matchedVolume(...values as [number,number,number]));

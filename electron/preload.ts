@@ -22,6 +22,7 @@ const api:StudioAPI={
   reverseMedia:(media,options)=>ipcRenderer.invoke('media:reverse',media,options),
   combineClips:(project,clipIds)=>ipcRenderer.invoke('media:combine',project,clipIds),
   matchLoudness:(project,clipIds)=>ipcRenderer.invoke('audio:match-loudness',project,clipIds),
+  audioProfile:media=>ipcRenderer.invoke('media:audio-profile',media),
   removePersonBackground:(media,options)=>ipcRenderer.invoke('media:cutout',media,options),
   enhancementInfo:request=>ipcRenderer.invoke('enhancement:info',request),
   installEnhancementEngine:()=>ipcRenderer.invoke('enhancement:install'),
