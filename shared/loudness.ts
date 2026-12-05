@@ -18,7 +18,7 @@ export function loudnessSelection(project:Project,ids:readonly string[]):{clip:C
   return ids.map(id=>{
     const clip=clips.get(id);if(!clip)throw new Error('선택한 클립이 변경되었습니다. 다시 선택하세요.');
     const track=tracks.get(clip.trackId),asset=media.get(clip.mediaId||'');
-    const skip:LoudnessSkip|undefined=track?.locked?'locked':clip.text!==undefined||!asset?.hasAudio?'no-audio':clip.volume===0||!audioTrackEnabled(project,track)?'muted':undefined;
+    const skip:LoudnessSkip|undefined=track?.locked?'locked':clip.text!==undefined||!asset?.hasAudio?'no-audio':clip.volume===0||!audioTrackEnabled(track)?'muted':undefined;
     return {clip,skip};
   });
 }
@@ -31,7 +31,7 @@ export function loudnessSignature(project:Project,ids:readonly string[]):string{
   for(const t of transitions){related.add(t.fromClipId);related.add(t.toClipId);}
   const audio=({id,trackId,mediaId,text,start,duration,in:sourceIn,speed,speedCurve,volume,fadeIn,fadeOut,sourceClipOffset,sourceClipDuration,audioEQ}:Clip)=>({id,trackId,mediaId,text,start,duration,sourceIn,speed,speedCurve,volume,fadeIn,fadeOut,sourceClipOffset,sourceClipDuration,audioEQ});
   const mediaIds=new Set(project.clips.filter(c=>related.has(c.id)).map(c=>c.mediaId));
-  return JSON.stringify({projectId:project.id,fps:project.fps,ids,clips:project.clips.filter(c=>related.has(c.id)).map(audio),tracks:project.tracks.map(({id,type,muted,solo,locked})=>({id,type,muted,solo,locked})),transitions,media:project.media.filter(m=>mediaIds.has(m.id)).map(({id,path,sourceRevision,hasAudio,duration})=>({id,path,sourceRevision,hasAudio,duration}))});
+  return JSON.stringify({projectId:project.id,fps:project.fps,ids,clips:project.clips.filter(c=>related.has(c.id)).map(audio),tracks:project.tracks.map(({id,type,muted,locked})=>({id,type,muted,locked})),transitions,media:project.media.filter(m=>mediaIds.has(m.id)).map(({id,path,sourceRevision,hasAudio,duration})=>({id,path,sourceRevision,hasAudio,duration}))});
 }
 
 export function matchedVolume(volume:number,integrated:number,truePeak:number):Pick<LoudnessItem,'volume'|'limited'>{

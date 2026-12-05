@@ -19,8 +19,8 @@ export function planCombination(p:Project,ids:readonly string[]):CombinePlan {
   const nested=walkClips(clips,1);while(!nested.next().done){/* Validate all selected branches. */}
   const tracks=new Map(p.tracks.map(t=>[t.id,t])),media=new Map(p.media.map(m=>[m.id,m]));
   if(clips.some(c=>tracks.get(c.trackId)?.locked))throw new Error('잠긴 트랙의 클립은 합칠 수 없습니다.');
-  const visual=clips.some(c=>visualTrackEnabled(p,tracks.get(c.trackId))&&(c.text!==undefined||(!!c.mediaId&&media.get(c.mediaId)?.kind!=='audio')));
-  const audio=clips.some(c=>{const m=media.get(c.mediaId||'');return c.text===undefined&&!!m&&(m.kind==='audio'||m.hasAudio)&&c.volume>0&&audioTrackEnabled(p,tracks.get(c.trackId));});
+  const visual=clips.some(c=>visualTrackEnabled(tracks.get(c.trackId))&&(c.text!==undefined||(!!c.mediaId&&media.get(c.mediaId)?.kind!=='audio')));
+  const audio=clips.some(c=>{const m=media.get(c.mediaId||'');return c.text===undefined&&!!m&&(m.kind==='audio'||m.hasAudio)&&c.volume>0&&audioTrackEnabled(tracks.get(c.trackId));});
   if(!visual&&!audio)throw new Error('선택한 클립에 보이거나 들리는 내용이 없습니다. 숨김·음소거된 트랙을 확인하세요.');
   const start=Math.min(...clips.map(c=>c.start)),end=Math.max(...clips.map(c=>c.start+c.duration));
   return {ids:clips.map(c=>c.id),start,end,visual,audio};
@@ -28,14 +28,14 @@ export function planCombination(p:Project,ids:readonly string[]):CombinePlan {
 
 const selectionClips=(p:Project,wanted:ReadonlySet<string>,shift=0):Clip[]=>p.clips.filter(clip=>wanted.has(clip.id)).map(clip=>({...clip,start:clip.start+shift}));
 
-/** The selected clips alone, starting at zero, as the render input. Track visibility, mute and
- * solo are baked in exactly as the user currently sees and hears them. */
+/** The selected clips alone, starting at zero, as the render input. Tracks keep their hidden and
+ * muted state, so the result is what the user currently sees and hears. */
 export function combinationProject(p:Project,ids:readonly string[]):Project {
   const plan=planCombination(p,ids),wanted=new Set(plan.ids);
   const clips=selectionClips(p,wanted,-plan.start);
   const used=new Set(clips.map(c=>c.trackId)),media=new Set(clips.flatMap(clipMediaIds));
-  const tracks=p.tracks.filter(t=>used.has(t.id)).map(t=>({...t,locked:false,solo:undefined,hidden:t.type==='audio'?t.hidden:!visualTrackEnabled(p,t),muted:t.type==='text'?t.muted:!audioTrackEnabled(p,t)}));
-  return {...p,media:p.media.filter(m=>media.has(m.id)),tracks,clips,transitions:(p.transitions||[]).filter(t=>wanted.has(t.fromClipId)&&wanted.has(t.toClipId)),markers:undefined,fileReferences:undefined};
+  const tracks=p.tracks.filter(t=>used.has(t.id)).map(t=>({...t,locked:false}));
+  return {...p,media:p.media.filter(m=>media.has(m.id)),tracks,clips,transitions:(p.transitions||[]).filter(t=>wanted.has(t.fromClipId)&&wanted.has(t.toClipId)),fileReferences:undefined};
 }
 
 /** Replace the combined clips by one clip of the rendered media, if they are exactly as rendered. */
@@ -82,7 +82,7 @@ export function uncombineClip(p:Project,clipId:string):{project:Project;ids:stri
   for(const original of compound.tracks){
     const existing=tracks.find(t=>t.id===original.id);
     if(existing?.locked)throw new Error(`'${existing.name}' 트랙이 잠겨 있어 풀 수 없습니다.`);
-    if(!existing){if(tracks.length>=100)throw new Error('트랙이 100개라 원래 트랙을 되살릴 수 없습니다.');tracks=[...tracks.slice(0,insert),{...original,locked:false,solo:undefined},...tracks.slice(insert)];insert++;}
+    if(!existing){if(tracks.length>=100)throw new Error('트랙이 100개라 원래 트랙을 되살릴 수 없습니다.');tracks=[...tracks.slice(0,insert),{...original,locked:false},...tracks.slice(insert)];insert++;}
   }
   if(remaining.length+restored.length>10000)throw new Error('클립이 10,000개를 넘어 풀 수 없습니다.');
   const transitions:Transition[]=(compound.transitions||[]).map(t=>({...t,id:uid(),fromClipId:ids.get(t.fromClipId)!,toClipId:ids.get(t.toClipId)!})).filter(t=>t.fromClipId&&t.toClipId);

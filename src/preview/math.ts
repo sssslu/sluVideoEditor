@@ -28,7 +28,7 @@ export function planMedia(project:Project,time:number,limit=32,ahead=1.2,plan:Tr
   const assets=new Map(project.media.map(m=>[m.id,m])),tracks=new Map(project.tracks.map(t=>[t.id,t]));
   const candidates:PlannedMedia[]=[];
   for(const clip of project.clips){if(clip.text!==undefined)continue;const media=assets.get(clip.mediaId||''),track=tracks.get(clip.trackId);if(!media||!track)continue;
-    const visual=visualEnabled(project,track),audible=media.hasAudio&&audioEnabled(project,track);if(!visual&&!audible)continue;
+    const visual=visualEnabled(track),audible=media.hasAudio&&audioEnabled(track);if(!visual&&!audible)continue;
     const exposure=plan.byClip.get(clip.id)!;
     const from=clip.start+Math.min(visual?exposure.visualFrom:Infinity,audible?exposure.audioFrom:Infinity),to=clip.start+Math.max(visual?exposure.visualTo:-Infinity,audible?exposure.audioTo:-Infinity);
     const active=time>=from&&time<to;

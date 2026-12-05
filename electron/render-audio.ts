@@ -54,7 +54,7 @@ export class TimelineAudioMixer {
   constructor(project:Project,private ffmpeg:string,private signal:AbortSignal,private diagnostic?:(event:AudioDiagnostic)=>void,private audioStretch=path.join(path.dirname(ffmpeg),'slu-audio-stretch.exe'),transitionPlan?:TransitionPlan){
     const tracks=new Map(project.tracks.map(t=>[t.id,t])),media=new Map(project.media.map(m=>[m.id,m]));
     this.transitionPlan=transitionPlan||compileTransitions(project);
-    const audible=project.clips.filter(c=>c.text===undefined&&c.volume>0&&media.get(c.mediaId||'')?.hasAudio&&audioTrackEnabled(project,tracks.get(c.trackId)));
+    const audible=project.clips.filter(c=>c.text===undefined&&c.volume>0&&media.get(c.mediaId||'')?.hasAudio&&audioTrackEnabled(tracks.get(c.trackId)));
     const transitionIds=new Set(this.transitionPlan.transitions.flatMap(t=>[t.from.id,t.to.id]));
     this.clips=continuousAudioGroups(audible,transitionIds).map(({clip,members})=>{const exposure=this.transitionPlan.byClip.get(clip.id)!,range=members.length>1?{from:0,to:clip.duration}:{from:exposure.audioFrom,to:exposure.audioTo};return {clip,media:media.get(clip.mediaId!)!,start:Math.round((clip.start+range.from)*RATE),end:Math.round((clip.start+range.to)*RATE),originalStart:Math.round(clip.start*RATE),range,hasTransitions:exposure.transitions.length>0};}).sort((a,b)=>a.start-b.start);
   }

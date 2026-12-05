@@ -26,21 +26,16 @@ export function moveDelta(clips:Clip[],selected:string[],delta:number,points:num
   result=Math.max(-Math.min(...chosen.map(c=>c.start)),Math.min(result,86400-Math.max(...chosen.map(c=>c.start+c.duration))));
   return {delta:result,guide};
 }
-/** Insert/overwrite a source interval without changing other tracks or losing source trims. */
-export function insertClip(project:Project,incoming:Clip,mode:'insert'|'overwrite'|'append'):Clip[] {
-  const from=incoming.start,to=from+incoming.duration,minimum=minClipDuration(project.fps);
+/** Insert a source interval at its start, moving what follows on its track, or append it. Other
+ * tracks and source trims are left as they are. */
+export function insertClip(project:Project,incoming:Clip,mode:'insert'|'append'):Clip[] {
+  const from=incoming.start,minimum=minClipDuration(project.fps);
   const clips=project.clips.flatMap(c=>{
     if(c.trackId!==incoming.trackId||mode==='append')return [c];
     const end=c.start+c.duration;
-    if(mode==='insert'){
-      if(c.start>=from)return [{...c,start:c.start+incoming.duration}];
-      if(end>from){const offset=from-c.start;return [trimClip(c,0,offset),{...trimClip(c,offset,c.duration),id:uid(),start:from+incoming.duration}].filter(piece=>piece.duration>=minimum);}
-      return [c];
-    }
-    if(end<=from||c.start>=to)return [c];
-    const pieces:Clip[]=[];if(c.start<from)pieces.push(trimClip(c,0,from-c.start));
-    if(end>to)pieces.push({...trimClip(c,to-c.start,c.duration),id:pieces.length?uid():c.id});
-    return pieces.filter(piece=>piece.duration>=minimum);
+    if(c.start>=from)return [{...c,start:c.start+incoming.duration}];
+    if(end>from){const offset=from-c.start;return [trimClip(c,0,offset),{...trimClip(c,offset,c.duration),id:uid(),start:from+incoming.duration}].filter(piece=>piece.duration>=minimum);}
+    return [c];
   });
   return [...clips,incoming];
 }

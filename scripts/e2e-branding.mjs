@@ -56,7 +56,7 @@ try{
  await page.getByRole('button',{name:'01 - Aurora motion.mp4 소스 열기',exact:true}).click();
  await page.getByRole('button',{name:'끝에 추가',exact:true}).click();
  await page.waitForFunction(()=>{const v=document.querySelector('.gpu-media-decoders video');return v&&v.readyState>=2;},null,{timeout:30000});
- await page.getByRole('button',{name:'텍스트',exact:true}).first().click();await page.getByRole('button',{name:'텍스트 추가',exact:true}).click();
+ await page.getByRole('button',{name:'자막',exact:true}).first().click();await page.getByRole('button',{name:'텍스트 추가',exact:true}).click();
  await page.getByLabel('텍스트 내용',{exact:true}).fill('새로운 장면의 시작');
  await page.getByLabel('텍스트 내용',{exact:true}).press('Tab');await page.waitForTimeout(300);await shot('editor');
  const focused=await page.getByLabel('프로젝트 이름',{exact:true}).evaluate(e=>{e.focus();const s=getComputedStyle(e);return {color:s.color,background:s.backgroundColor,border:s.borderColor};});

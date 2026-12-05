@@ -19,11 +19,11 @@ test('loudness matching targets integrated volume while respecting true peaks an
   for(const values of [[0,-20,-3],[9,-20,-3],[1,NaN,-3],[1,-Infinity,-3],[1,-20,Infinity]])assert.throws(()=>matchedVolume(...values as [number,number,number]));
 });
 
-test('loudness selection respects locked tracks, audio solo, mute, text and missing audio without unmuting',()=>{
+test('loudness selection respects locked tracks, mute, text and missing audio without unmuting',()=>{
   const p=fixture();assert.deepEqual(loudnessSelection(p,['first']).map(x=>x.skip),[undefined]);
   p.tracks.find(t=>t.id==='audio-1')!.locked=true;assert.equal(loudnessSelection(p,['first'])[0].skip,'locked');
-  p.tracks.find(t=>t.id==='audio-1')!.locked=false;p.tracks.find(t=>t.id==='video-1')!.solo=true;assert.equal(loudnessSelection(p,['first'])[0].skip,'muted');
-  p.tracks.find(t=>t.id==='video-1')!.solo=false;p.clips[0].volume=0;assert.equal(loudnessSelection(p,['first'])[0].skip,'muted');
+  p.tracks.find(t=>t.id==='audio-1')!.locked=false;p.tracks.find(t=>t.id==='audio-1')!.muted=true;assert.equal(loudnessSelection(p,['first'])[0].skip,'muted');
+  p.tracks.find(t=>t.id==='audio-1')!.muted=false;p.clips[0].volume=0;assert.equal(loudnessSelection(p,['first'])[0].skip,'muted');
   p.clips[0].volume=1;p.media[0].hasAudio=false;assert.equal(loudnessSelection(p,['first'])[0].skip,'no-audio');
   for(const ids of [[],['missing'],['first','first']])assert.throws(()=>loudnessSelection(p,ids));
 });
@@ -37,7 +37,7 @@ test('loudness batch replaces all measured gains immutably and does not record a
 test('pending loudness rejects changed audio/source/track inputs while allowing names, color and derivative readiness',()=>{
   const p=fixture(),ids=['first'],signature=loudnessSignature(p,ids),result={items:[{clipId:'first',volume:.7}]};
   const cosmetic=structuredClone(p);cosmetic.clips[0].name='Renamed';cosmetic.clips[0].brightness=.2;cosmetic.media[0].proxyPath='C:\\proxy.mp4';cosmetic.media[0].waveform=[.2];assert.doesNotThrow(()=>applyLoudnessResult(cosmetic,ids,signature,result));
-  for(const mutate of [(q:typeof p)=>q.clips[0].in++, (q:typeof p)=>q.clips[0].volume=.9,(q:typeof p)=>q.clips[0].fadeIn=.2,(q:typeof p)=>q.clips[0].speed=2,(q:typeof p)=>q.media[0].sourceRevision='replaced',(q:typeof p)=>q.tracks.find(t=>t.id==='audio-1')!.locked=true,(q:typeof p)=>q.tracks.find(t=>t.id==='video-1')!.solo=true]){
+  for(const mutate of [(q:typeof p)=>q.clips[0].in++, (q:typeof p)=>q.clips[0].volume=.9,(q:typeof p)=>q.clips[0].fadeIn=.2,(q:typeof p)=>q.clips[0].speed=2,(q:typeof p)=>q.media[0].sourceRevision='replaced',(q:typeof p)=>q.tracks.find(t=>t.id==='audio-1')!.locked=true,(q:typeof p)=>q.tracks.find(t=>t.id==='video-1')!.muted=true]){
     const changed=structuredClone(p);mutate(changed);assert.throws(()=>applyLoudnessResult(changed,ids,signature,result),/분석 중/);
   }
 });

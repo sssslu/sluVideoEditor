@@ -33,8 +33,8 @@ try{
  if(await text.isEditable()){await text.fill('잠금 변경 시도');await text.blur();}
  let p=await current();if(p.clips.find(c=>c.id===caption.id).text!=='잠금 원문')findings.push('Locked caption was changed from the caption library');else checks.push('Locked caption text remains unchanged through the caption library');
  await open(file);await page.locator('[data-clip-id="locked-caption"]').click();await page.locator('[data-clip-id="job-clip"]').click({modifiers:['Shift']});await row('text-1').getByTitle('트랙 잠금',{exact:true}).click();await snapshot(p=>p.tracks.find(t=>t.id==='text-1').locked);
- await page.locator('[data-clip-id="job-clip"]').click({button:'right'});await page.getByRole('menuitem',{name:'양쪽 페이드 0.3초',exact:true}).click();p=await snapshot(p=>p.clips.find(c=>c.id===source.id).fadeIn===.3);
- if(p.clips.find(c=>c.id===caption.id).fadeIn!==0)findings.push('Context fade edited a locked clip in a mixed selected group');else checks.push('Context fade skips locked members of a mixed selection');
+ await page.locator('[data-clip-id="job-clip"]').click({button:'right'});await page.getByRole('menuitem',{name:/복제/}).click();p=await snapshot(p=>p.clips.length>2);
+ if(p.clips.length!==3||p.clips.filter(c=>c.text!==undefined).length!==1)findings.push('Context duplicate copied a locked clip in a mixed selected group');else checks.push('Context duplicate skips locked members of a mixed selection');
  await open(file);await page.locator('[data-clip-id="locked-caption"]').click();await page.locator('[data-clip-id="job-clip"]').click({modifiers:['Shift']});await page.keyboard.press('Alt+ArrowRight');p=await snapshot(p=>p.clips.find(c=>c.id===source.id).start>source.start);
  assert.ok(Math.abs(p.clips.find(c=>c.id===source.id).start-source.start-1/30)<1e-9);assert.ok(Math.abs(p.clips.find(c=>c.id===caption.id).start-p.clips.find(c=>c.id===source.id).start-(caption.start-source.start))<1e-9);checks.push('Actual keyboard nudge preserves fractional starts and group offsets');
  await open(file);let job=await startJob();await numeric('길이',1.5);await snapshot(p=>p.clips.find(c=>c.id===source.id).duration===1.5);await complete(job,derived);

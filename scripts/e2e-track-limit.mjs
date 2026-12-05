@@ -93,7 +93,7 @@ const operations=[
   {name:'addMedia-video',action:'media',kind:'video',trackType:'video'},
   {name:'addMedia-audio',action:'media',kind:'audio',trackType:'audio'},
   {name:'addMedia-image',action:'media',kind:'image',trackType:'video'},
-  ...['insert','overwrite','append'].map(mode=>({name:`addSourceRange-${mode}`,action:'range',mode,kind:'video',trackType:'video'})),
+  ...(legacy?['insert','overwrite','append']:['insert','append']).map(mode=>({name:`addSourceRange-${mode}`,action:'range',mode,kind:'video',trackType:'video'})),
   {name:'legacy-addText',action:'text',trackType:'text'},
   {name:'detachAudio',action:'detach',kind:'video',trackType:'audio'},
 ];
@@ -126,7 +126,7 @@ async function invoke(operation,assets){
     await page.getByTitle(title,{exact:true}).click();
   }
   if(operation.action==='text'){
-    await page.getByRole('button',{name:'텍스트',exact:true}).first().click();
+    await page.getByRole('button',{name:legacy?'텍스트':'자막',exact:true}).first().click();
     await page.getByRole('button',{name:'텍스트 추가',exact:true}).click();
   }
   if(operation.action==='detach'){

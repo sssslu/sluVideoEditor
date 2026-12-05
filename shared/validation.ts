@@ -29,7 +29,7 @@ function assertCompound(p:Project,k:NonNullable<Clip['compound']>,ids:Set<string
   if(!object(k)||!id(k.derivedMediaId)||!ids.has(k.derivedMediaId)||!finite(k.start,0,86400)||!Array.isArray(k.clips)||!k.clips.length||k.clips.length>2000||!Array.isArray(k.tracks)||!k.tracks.length||k.tracks.length>100||(k.transitions!==undefined&&!Array.isArray(k.transitions)))throw new Error('잘못된 합친 클립 정보입니다.');
   if(compoundDepth>=8)throw new Error('합친 클립이 너무 깊게 겹쳐 있습니다.');
   compoundDepth++;
-  try{assertProject({...p,tracks:k.tracks,clips:k.clips,transitions:k.transitions,markers:undefined,fileReferences:undefined});}
+  try{assertProject({...p,tracks:k.tracks,clips:k.clips,transitions:k.transitions,fileReferences:undefined});}
   finally{compoundDepth--;}
 }
 /** Keep these bounds aligned with the renderer inspector and the FFmpeg engine. */
@@ -45,8 +45,7 @@ export function assertProject(value:unknown):asserts value is Project {
   if(!object(p)||![1,2,3,4,5,6,7,8,9,10].includes(p.version)||!id(p.id)||!str(p.name,500)||!finite(p.width,16,7680)||!Number.isInteger(p.width)||!finite(p.height,16,7680)||!Number.isInteger(p.height)||!finite(p.fps,1,120)||!color(p.background)||!str(p.updatedAt,100)||!Array.isArray(p.media)||!Array.isArray(p.tracks)||!Array.isArray(p.clips)||p.media.length>2000||p.clips.length>10000||p.tracks.length>100)throw new Error('이 프로젝트 파일을 열 수 없습니다. 더 새 버전의 SLU Studio에서 저장했거나 파일이 손상되었습니다. 프로젝트 → 복구 기록에서 이전 상태를 열어 보세요.');
   const ids=new Set<string>();
   for(const m of p.media){assertMedia(m);if(ids.has(m.id))throw new Error('미디어 ID가 중복되어 있습니다.');ids.add(m.id);}
-  const tracks=new Set<string>();for(const t of p.tracks){if(!object(t)||!id(t.id)||tracks.has(t.id)||!str(t.name,500)||!['video','audio','text'].includes(t.type)||!bool(t.muted)||!bool(t.hidden)||!bool(t.locked)||(t.solo!==undefined&&!bool(t.solo))||(t.height!==undefined&&!finite(t.height,40,200)))throw new Error('잘못된 트랙 정보입니다.');tracks.add(t.id);}
-  if(p.markers!==undefined){if(!Array.isArray(p.markers)||p.markers.length>10000)throw new Error('잘못된 마커 정보입니다.');const markerIds=new Set<string>();for(const m of p.markers){if(!object(m)||!id(m.id)||markerIds.has(m.id)||!finite(m.time,0,86400)||!str(m.label,500)||!color(m.color))throw new Error('잘못된 마커입니다.');markerIds.add(m.id);}}
+  const tracks=new Set<string>();for(const t of p.tracks){if(!object(t)||!id(t.id)||tracks.has(t.id)||!str(t.name,500)||!['video','audio','text'].includes(t.type)||!bool(t.muted)||!bool(t.hidden)||!bool(t.locked)||(t.height!==undefined&&!finite(t.height,40,200)))throw new Error('잘못된 트랙 정보입니다.');tracks.add(t.id);}
   const lutIds=new Set<string>();let lutValues=0;
   if(p.colorLuts!==undefined){if(p.version<5||!Array.isArray(p.colorLuts)||p.colorLuts.length>32)throw new Error('LUT 라이브러리는 프로젝트 형식 5와 최대 32개 항목을 지원합니다.');for(const lut of p.colorLuts){assertColorLut(lut);if(lutIds.has(lut.id))throw new Error('LUT ID가 중복되었습니다.');lutIds.add(lut.id);lutValues+=3*lut.size**3;if(lutValues>MAX_PROJECT_LUT_VALUES)throw new Error('프로젝트의 LUT 데이터가 너무 많습니다.');}}
   const clips=new Set<string>();let captionWords=0;

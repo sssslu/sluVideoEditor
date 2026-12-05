@@ -1,4 +1,4 @@
-import type { Clip, Easing, Keyframe, Project, Track } from './types';
+import type { Clip, Easing, Keyframe, Track } from './types';
 
 export function ease(t:number,mode:Easing='linear'):number {
   t=Math.max(0,Math.min(1,t));
@@ -15,10 +15,10 @@ export function keyframeProgress(key:Keyframe,t:number):number {
   if(Math.abs(b-a)<1e-12)return 0;
   return (ease(start+(end-start)*Math.max(0,Math.min(1,t)),key.easing)-a)/(b-a);
 }
-export function visualTrackEnabled(project:Project,track:Track|undefined):boolean {
-  return !!track&&track.type!=='audio'&&!track.hidden&&(!project.tracks.some(t=>t.type!=='audio'&&t.solo)||!!track.solo);
+export function visualTrackEnabled(track:Track|undefined):boolean {
+  return !!track&&track.type!=='audio'&&!track.hidden;
 }
-export function audioTrackEnabled(project:Project,track:Track|undefined):boolean {
-  return !!track&&track.type!=='text'&&!track.muted&&(!project.tracks.some(t=>t.type!=='text'&&t.solo)||!!track.solo);
+export function audioTrackEnabled(track:Track|undefined):boolean {
+  return !!track&&track.type!=='text'&&!track.muted;
 }
 export function clipCrop(clip:Clip){return clip.crop??{left:0,top:0,right:0,bottom:0};}

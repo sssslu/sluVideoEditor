@@ -75,7 +75,7 @@ const fadeGain=(clip:Clip,local:number)=>{
  * no profile yet. */
 export function timelinePower(project:Project,profiles:ReadonlyMap<string,AudioProfile>):{power:Float32Array;missing:number;audible:number} {
   const tracks=new Map(project.tracks.map(track=>[track.id,track])),media=new Map(project.media.map(asset=>[asset.id,asset]));
-  const sounding=project.clips.filter(clip=>clip.text===undefined&&clip.volume>0&&media.get(clip.mediaId||'')?.hasAudio&&audioTrackEnabled(project,tracks.get(clip.trackId)));
+  const sounding=project.clips.filter(clip=>clip.text===undefined&&clip.volume>0&&media.get(clip.mediaId||'')?.hasAudio&&audioTrackEnabled(tracks.get(clip.trackId)));
   const end=sounding.reduce((max,clip)=>Math.max(max,clip.start+clip.duration),0),power=new Float32Array(Math.ceil(end*BLOCKS_PER_SECOND-1e-9));let missing=0;
   for(const clip of sounding){
     const profile=profiles.get(clip.mediaId!);if(!profile){missing++;continue;}

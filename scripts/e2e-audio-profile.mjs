@@ -42,7 +42,7 @@ try{
   await page.locator('[data-clip-id="whole"]').click({position:{x:30,y:8}});await page.keyboard.press('Home');for(let i=0;i<6;i++)await page.keyboard.press('Shift+ArrowRight');
   await page.keyboard.press('s');await page.waitForFunction(()=>document.querySelector('.preview-gpu-stage').previewRuntime.project.clips.length===2,null,{timeout:15000});
   const ids=(await project()).clips.sort((a,b)=>a.start-b.start).map(c=>c.id);
-  await page.locator('.timeline-footer').click();await page.keyboard.press('Control+a');
+  await page.locator('.ruler-label').click();await page.keyboard.press('Control+a');
   await page.locator(`[data-clip-id="${ids[0]}"]`).click({button:'right',position:{x:30,y:8}});
   const item=page.locator('.timeline-context [role=menuitem]',{hasText:'음량 일정하게 맞추기'});
   check('the clip menu offers to match the loudness of the selection',(await item.innerText()).includes('선택한 2개'),await item.innerText().catch(()=>null));

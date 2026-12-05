@@ -40,7 +40,7 @@ test('chunk boundary parity: nonaligned trim/speed, keyframes, captions and cont
   await fs.writeFile(path.join(root,'boundary-results.json'),JSON.stringify({frames:a.length,frameDifferences:mismatches.length,audioSamples:pcm1.length/4,audioHash:hash(pcm1),metrics},null,2));
 });
 
-test('source crop, chroma before adjustments, feathered masks and solo tracks affect real output', {timeout:60000},async()=>{
+test('source crop, chroma before adjustments, feathered masks and hidden tracks affect real output', {timeout:60000},async()=>{
   await fs.mkdir(root,{recursive:true});const green=path.join(root,'green.png'),white=path.join(root,'white.png');await ff(['-f','lavfi','-i','color=c=0x00ff00:s=160x90,drawbox=x=40:y=20:w=80:h=50:color=red:t=fill','-frames:v','1',green]);await ff(['-f','lavfi','-i','color=white:s=160x90','-frames:v','1',white]);
   const [greenAsset,whiteAsset]=await Promise.all([probeMedia(green,ctx),probeMedia(white,ctx)]);const p=newProject();p.width=320;p.height=180;p.background='#0000ff';p.media=[greenAsset,whiteAsset];const keyed=newClip('video-1',greenAsset);keyed.duration=1;keyed.chromaKey={enabled:true,color:'#00ff00',similarity:.02,smoothness:.02};keyed.brightness=-.5;p.clips=[keyed];
   const pixels=async(file:string)=>{await renderProject(p,settings(file),ctx);return (await ff(['-ss','0.5','-i',path.join(root,file),'-frames:v','1','-pix_fmt','rgb24','-f','rawvideo','pipe:1'])).stdout;};const pixel=(data:Buffer,x:number,y:number)=>Array.from(data.subarray((y*320+x)*3,(y*320+x)*3+3));
@@ -48,7 +48,7 @@ test('source crop, chroma before adjustments, feathered masks and solo tracks af
   const masked=newClip('video-1',whiteAsset);masked.duration=1;masked.mask={type:'rect',x:.5,y:.5,width:.5,height:.5,feather:.2,invert:false};p.clips=[masked];image=await pixels('masked.mp4');assert.ok(pixel(image,160,90)[0]>220);assert.ok(pixel(image,15,15)[2]>220&&pixel(image,15,15)[0]<20);assert.ok(pixel(image,80,90)[0]>90&&pixel(image,80,90)[0]<160);
   masked.mask={...masked.mask,type:'ellipse',invert:true};image=await pixels('ellipse-invert.mp4');assert.ok(pixel(image,160,90)[2]>220&&pixel(image,160,90)[0]<20);assert.ok(pixel(image,15,15)[0]>220);
   keyed.chromaKey=undefined;keyed.brightness=0;keyed.crop={left:0,top:0,right:.8,bottom:0};keyed.fit='cover';p.clips=[keyed];image=await pixels('crop.mp4');assert.ok(pixel(image,160,90)[1]>220&&pixel(image,160,90)[0]<20);
-  p.tracks.push({id:'solo',name:'solo',type:'video',muted:false,hidden:false,locked:false,solo:true});const top=newClip('solo',whiteAsset);top.duration=1;p.clips.push(top);image=await pixels('solo.mp4');assert.ok(pixel(image,160,90)[0]>220&&pixel(image,160,90)[1]>220);
+  p.tracks.find(t=>t.id==='video-1')!.hidden=true;p.tracks.push({id:'second',name:'second',type:'video',muted:false,hidden:false,locked:false});const top=newClip('second',whiteAsset);top.duration=1;p.clips.push(top);image=await pixels('hidden.mp4');assert.ok(pixel(image,160,90)[0]>220&&pixel(image,160,90)[1]>220);
 });
 
 test('bounded export cancellation closes streams and removes temporary output', {timeout:30000},async()=>{

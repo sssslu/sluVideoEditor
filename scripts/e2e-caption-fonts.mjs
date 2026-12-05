@@ -161,7 +161,7 @@ try {
   await snapshot(project=>!project.tracks[0].locked);
   checks.push('Track locking disables both font controls and preset saving without changing the caption');
 
-  await page.locator('.tool-rail').getByRole('button',{name:'텍스트',exact:true}).click();
+  await page.locator('.tool-rail').getByRole('button',{name:'자막',exact:true}).click();
   // 텍스트 추가 gives the same look as an imported or recognised caption; the old template grid is gone.
   assert.equal(await page.locator('.text-template-grid').count(),0);
   await page.getByRole('button',{name:'텍스트 추가',exact:true}).click();

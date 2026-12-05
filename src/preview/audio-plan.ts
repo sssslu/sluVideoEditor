@@ -10,7 +10,7 @@ export class PreviewAudioPlan {
   private members=new Map<string,{group:ContinuousAudioGroup;id:string}>();
   constructor(project:Project,transitions:TransitionPlan){
     const media=new Map(project.media.map(m=>[m.id,m])),tracks=new Map(project.tracks.map(t=>[t.id,t])),ids=new Set(project.clips.map(c=>c.id));
-    const audible=project.clips.filter(c=>c.text===undefined&&c.volume>0&&media.get(c.mediaId||'')?.hasAudio&&audioEnabled(project,tracks.get(c.trackId)!));
+    const audible=project.clips.filter(c=>c.text===undefined&&c.volume>0&&media.get(c.mediaId||'')?.hasAudio&&audioEnabled(tracks.get(c.trackId)!));
     for(const group of continuousAudioGroups(audible,new Set(transitions.transitions.flatMap(t=>[t.from.id,t.to.id])))){
       if(group.members.length===1)continue;
       const track=tracks.get(group.clip.trackId)!,asset=media.get(group.clip.mediaId!)!;let id=group.clip.id;

@@ -1,4 +1,4 @@
-.caption-replace{margin:0 10px 10px;border:1px solid var(--slu-line);border-radius:5px;background:var(--slu-surface);flex-shrink:0}
+.caption-replace{margin:0 0 10px;border:1px solid var(--slu-line);border-radius:5px;background:var(--slu-surface);flex-shrink:0}
 .caption-replace summary{padding:8px 10px;color:var(--slu-muted);font-size:11px;cursor:pointer}
 .caption-replace>div{padding:0 10px 10px;display:flex;flex-direction:column;gap:7px}
 .caption-replace label{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--slu-muted)}

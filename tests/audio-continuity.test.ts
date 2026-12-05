@@ -26,12 +26,11 @@ test('Rejoining split nonlinear speed curves reconstructs the original source cl
   const original={...fixture(),speedCurve:[{position:0,speed:.7},{position:.35,speed:1.4},{position:1,speed:.8}]},group=continuousAudioGroups(pieces(original),new Set());assert.equal(group.length,1);assert.equal(group[0].clip.speedCurve?.length,3);
   for(let t=0;t<=3;t+=.013)assert.ok(Math.abs(clipSourceTime(group[0].clip,t)-clipSourceTime(original,t))<1e-12);
 });
-test('Preview planning keeps visual identities, one audio voice, stable companion IDs and original mute/solo rules',()=>{
+test('Preview planning keeps visual identities, one audio voice, stable companion IDs and the original mute rule',()=>{
   const p=newProject(),media={id:'audio',path:'tone.mkv',name:'tone',kind:'video' as const,duration:4,width:160,height:90,fps:30,hasAudio:true};p.media=[media];p.clips=pieces({...fixture(),trackId:'video-1'});const transitions=compileTransitions(p),planner=new PreviewAudioPlan(p,transitions);let audioId:string|undefined;
   for(const time of [.2,1.5,2.7]){const planned=planner.apply(planMedia(p,time,32,1.2,transitions).media,time),audio=planned.filter(n=>n.audioOnly),visual=planned.filter(n=>!n.audioOnly);assert.equal(audio.length,1);assert.ok(visual.every(n=>n.suppressAudio));assert.equal(audio[0].track,p.tracks[0]);audioId??=audio[0].clip.id;assert.equal(audio[0].clip.id,audioId);assert.ok(!p.clips.some(c=>c.id===audioId));}
   const muted={...p,tracks:p.tracks.map(t=>t.type==='video'?{...t,muted:true}:t)},mp=compileTransitions(muted);assert.ok(new PreviewAudioPlan(muted,mp).apply(planMedia(muted,1).media,1).every(n=>!n.audioOnly&&!n.suppressAudio));
   const audioProject={...p,clips:p.clips.map(c=>({...c,trackId:'audio-1'}))},ap=compileTransitions(audioProject);const nodes=new PreviewAudioPlan(audioProject,ap).apply(planMedia(audioProject,1.5).media,1.5);assert.equal(nodes.length,1);assert.equal(nodes[0].clip.id,p.clips[0].id);assert.equal(nodes[0].audioOnly,true);
-  const other={...p,tracks:p.tracks.map(t=>t.type==='audio'?{...t,solo:true}:t)},op=compileTransitions(other);assert.ok(new PreviewAudioPlan(other,op).apply(planMedia(other,1).media,1).every(n=>!n.audioOnly&&!n.suppressAudio));
 });
 test('Actual continuous EQ export is unchanged by two editorial splits, including partial output and nonlinear speed',{timeout:30000},async t=>{
   await fs.mkdir(root,{recursive:true});const input=path.join(root,'tones.wav');await runProcess(ctx.ffmpeg,['-v','error','-nostdin','-y','-f','lavfi','-i','aevalsrc=0.03*sin(2*PI*20*t)+0.04*sin(2*PI*437*t)|0.02*sin(2*PI*900*t):s=48000:d=4','-c:a','pcm_f32le',input]);const media=await probeMedia(input,ctx,undefined,{derivatives:false}),base=newProject();base.media=[media];const reports=[];

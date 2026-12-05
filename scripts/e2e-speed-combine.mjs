@@ -99,7 +99,7 @@ try{
   // A caption after the picture ends (3–6 s): the combined frame there is transparent but for the text.
   await clip(tone2.id).dblclick();
   await page.waitForFunction(()=>Math.abs(document.querySelector('.preview-gpu-stage').previewRuntime.time()-3)<1e-6);
-  await page.getByRole('button',{name:'텍스트',exact:true}).first().click();await page.getByRole('button',{name:'텍스트 추가'}).click();
+  await page.getByRole('button',{name:'자막',exact:true}).first().click();await page.getByRole('button',{name:'텍스트 추가'}).click();
   await page.waitForFunction(()=>document.querySelector('.preview-gpu-stage').previewRuntime.project.clips.length===4);
   p=await project();const caption=p.clips.find(c=>c.text!==undefined);
   check('caption added after the picture',caption.start===3&&!!caption.captionStyle,{start:caption.start,style:!!caption.captionStyle});

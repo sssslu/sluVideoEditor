@@ -69,13 +69,13 @@
   white-space: nowrap;
 }
 
-.app-shell, .app-header, .tool-rail, .status-bar, .browser-fallback {
+.app-shell, .app-header, .tool-rail, .browser-fallback {
   background: var(--slu-bg);
 }
 .library-panel, .inspector, .panel-heading, .monitor-tabs,
-.preview-panel > .panel-heading, .source-heading, .transport,
+.source-heading, .transport,
 .source-transport, .source-edit-controls, .timeline-toolbar,
-.ruler-label, .track-label, .timeline-footer {
+.ruler-label, .track-label {
   background: var(--slu-surface);
   border-color: var(--slu-line);
 }
@@ -84,16 +84,16 @@
   background: var(--slu-bg);
   border-color: var(--slu-line);
 }
-.app-header,.tool-rail,.library-panel,.inspector,.library-filters,.inspector-section,.inspector-tabs,.selected-clip-name,.timeline-toolbar,.track-row,.status-bar,.modal-actions,.shortcut-grid > div,.tracking-settings fieldset,.transition-pair,.speed-summary{
+.app-header,.tool-rail,.library-panel,.inspector,.inspector-section,.inspector-tabs,.selected-clip-name,.timeline-toolbar,.track-row,.modal-actions,.shortcut-grid > div,.transition-pair{
   border-color: var(--slu-line);
 }
-.panel-heading,.section-heading > button,.section-label,.settings-values dd,.source-info > span,.tracking-settings legend,.speed-summary dd{
+.panel-heading,.section-heading > button{
   color: var(--slu-ink);
 }
-.text-button,.icon-button,.panel-heading > svg,.section-heading > button > svg,.tool-rail > button,.library-filters button,.inspector-tabs button,.monitor-tabs > button,.number-field,.inline-field,.slider-field > div,.slider-value,.preview-meta,.preview-quality,.project-summary,.timecode,.source-heading > small,.source-marks > span,.source-marks button,.source-transport > .timecode,.selected-clip-name > span,.selected-clip-name > small,.keyframe-property,.keyframe-property > span:last-child,.speed-graph-heading,.speed-summary dt,.transition-duration-readout,.transition-pair,.tracking-source span,.tracking-status,.tracking-transport label,.tracking-range label,.tracking-progress,.tracking-settings .text-button,.tracking-anchors > span{
+.text-button,.icon-button,.panel-heading > svg,.section-heading > button > svg,.tool-rail > button,.inspector-tabs button,.monitor-tabs > button,.number-field,.inline-field,.slider-field > div,.slider-value,.timecode,.source-heading > small,.source-marks > span,.source-marks button,.source-transport > .timecode,.selected-clip-name > span,.selected-clip-name > small,.keyframe-property,.keyframe-property > span:last-child,.transition-duration-readout,.transition-pair{
   color: var(--slu-muted);
 }
-.functional-empty > span,.functional-note,.field-note,.media-spec,.asset-proxy-button,.effect-card small,.settings-values dt,.settings-paths label,.toggle-row small,.source-info small,.number-field small,.transition-library-note,.timeline-footer,.status-bar,.status-bar button,.context-caption,.timeline-context kbd,.ruler-label,.ruler-ticks > span,.track-controls > span{
+.functional-empty > span,.functional-note,.field-note,.media-spec,.number-field small,.transition-library-note,.context-caption,.timeline-context kbd,.ruler-label,.ruler-ticks > span,.track-controls > span{
   color: var(--slu-muted);
 }
 .project-title > span, .project-title > span.unsaved,
@@ -102,8 +102,8 @@
   color: var(--slu-ink);
 }
 .media-card-info > button, .search-field, .search-field button,
-.track-icon, .track-order > button, .track-controls > button,
-.dropdown kbd, .status-separator {
+.track-icon, .track-controls > button,
+.dropdown kbd {
   color: #929087;
 }
 .search-field input::placeholder {
@@ -122,10 +122,7 @@ input, textarea, select {
 .number-field > div, .number-field input[type=color], .inline-field select,
 .selected-clip-name input, .text-editor, .source-marks input,
 .form-field select, .form-field input, .keyframe-property select,
-.keyframe-list select, .speed-control-row > select,
-.speed-graph-heading select, .speed-point-toolbar select,
-.eq-toolbar select, .eq-band-options select,
-.tracking-settings input, .tracking-settings select, .tracking-transport input,
+.keyframe-list select,
 .caption-color input[type=color], .search-field {
   background: var(--slu-input);
   border-color: var(--slu-line-strong);
@@ -150,10 +147,6 @@ input:focus, textarea:focus, select:focus,
 input[type=range] {
   background: var(--slu-line-strong);
 }
-.tracking-scrubber, .tracking-check input, .tracking-progress progress,
-.eq-enable input {
-  accent-color: var(--slu-accent);
-}
 ::selection {
   background: #755c3b;
   color: var(--slu-ink);
@@ -174,7 +167,7 @@ input[type=range] {
   background: #ffe3bf;
   border-color: #ffe3bf;
 }
-.button.secondary,.aspect-grid > button,.preset-buttons > button,.segmented > button,.quality-options > button,.transition-library-grid > button,.transition-kind-grid > button,.eq-band-tabs button,.color-channel{
+.button.secondary,.aspect-grid > button,.preset-buttons > button,.segmented > button,.quality-options > button,.transition-library-grid > button,.transition-kind-grid > button{
   background: var(--slu-raised);
   border-color: var(--slu-line-strong);
 }
@@ -189,21 +182,17 @@ input[type=range] {
   color: var(--slu-ink);
   border-color: var(--slu-line-strong);
 }
-.icon-button.bordered, .segmented {
+.segmented {
   border-color: var(--slu-line-strong);
 }
-.icon-button.active,.tool-rail > button.active,.aspect-grid > button.active,.preset-buttons > button.active,.segmented > button.active,.quality-options > button.active,.transition-kind-grid > button.active,.tracking-anchors > div.active{
+.icon-button.active,.tool-rail > button.active,.aspect-grid > button.active,.preset-buttons > button.active,.segmented > button.active,.quality-options > button.active,.transition-kind-grid > button.active{
   background: var(--slu-selected);
   border-color: var(--slu-selected-line);
   color: var(--slu-accent);
 }
-.monitor-tabs > button.active,.inspector-tabs button.active,.text-button.accent,.status-bar button.active,.status-bar button:hover,.library-filters button:hover,.speed-seek{
+.monitor-tabs > button.active,.inspector-tabs button.active,.text-button.accent{
   color: var(--slu-accent);
   border-color: var(--slu-selected-line);
-}
-.library-filters button.active {
-  color: var(--slu-ink);
-  background: var(--slu-hover);
 }
 .play-button {
   background: var(--slu-raised);
@@ -211,11 +200,11 @@ input[type=range] {
   color: var(--slu-ink);
 }
 
-.effect-card,.caption-row,.caption-library-card,.caption-style-tile,.keyframe-list > div,.recovery-list > button{
+.caption-row,.caption-style-tile,.keyframe-list > div,.recovery-list > button{
   background: var(--slu-raised);
   border-color: var(--slu-line);
 }
-.hsl-controls,.caption-style-editor .inspector-section{
+.caption-style-editor .inspector-section{
   border-color: var(--slu-line);
 }
 .media-thumb {
@@ -231,29 +220,19 @@ input[type=range] {
   background: var(--slu-selected);
   border-color: var(--slu-selected-line);
 }
-.media-card:hover .media-thumb,.effect-card:hover,.effect-card.active,.caption-style-tile:hover,.transition-library-grid > button:hover:not(:disabled),.transition-kind-grid > button:hover:not(:disabled),.keyframe-list > div.active{
+.media-card:hover .media-thumb,.caption-style-tile:hover,.transition-library-grid > button:hover:not(:disabled),.transition-kind-grid > button:hover:not(:disabled),.keyframe-list > div.active{
   border-color: var(--slu-selected-line);
-}
-.effect-card.active {
-  box-shadow: 0 0 0 1px #9b7b5340;
 }
 .media-card:hover .media-thumb > img {
   transform: none;
 }
-.count-badge,.section-label > b,.proxy-mark,.shortcut-grid kbd{
+.count-badge,.proxy-mark,.shortcut-grid kbd{
   background: var(--slu-hover);
   border-color: var(--slu-line-strong);
   color: var(--slu-muted);
 }
 .caption-time{
   color: var(--slu-muted);
-}
-
-
-
-.settings-paths code {
-  color: var(--slu-muted);
-  background: var(--slu-input);
 }
 
 
@@ -309,15 +288,8 @@ input[type=range] {
 .track-controls > button:hover, .track-controls > button.active {
   color: var(--slu-accent);
 }
-.track-controls > button.solo-active {
-  color: var(--slu-accent);
-  background: var(--slu-selected);
-}
 .track-controls > button.muted {
   color: var(--slu-error);
-}
-.track-solo .track-label {
-  box-shadow: inset 2px 0 var(--slu-selected-line);
 }
 .ruler-ticks > span {
   border-color: var(--slu-line-strong);
@@ -376,22 +348,21 @@ input[type=range] {
   color: var(--slu-accent);
 }
 
-/* Graph chrome changes separately from RGB channel colors. */
+/* Keyframe graph chrome. */
 .keyframe-graph-background {
   fill: var(--slu-input);
   stroke: var(--slu-line-strong);
 }
-.keyframe-grid line, .speed-grid line, .speed-time-grid, .eq-graph line {
+.keyframe-grid line {
   stroke: var(--slu-line);
 }
-.keyframe-grid text, .keyframe-axis, .speed-grid text,
-.speed-axis-time, .eq-graph text, .color-graph text {
+.keyframe-grid text, .keyframe-axis {
   fill: var(--slu-muted);
 }
-.keyframe-curve, .speed-path, .eq-response {
+.keyframe-curve {
   stroke: var(--slu-accent);
 }
-.keyframe-playhead, .speed-playhead {
+.keyframe-playhead {
   stroke: var(--slu-ink);
 }
 .keyframe-point {
@@ -409,34 +380,6 @@ input[type=range] {
   fill: #c7b08f;
   stroke: var(--slu-input);
 }
-.speed-area {
-  fill: var(--slu-accent);
-}
-.speed-unity line {
-  stroke: #78766e;
-}
-.speed-unity text {
-  fill: var(--slu-ink);
-}
-.speed-graph, .eq-graph {
-  background: var(--slu-input);
-  border-color: var(--slu-line);
-}
-.color-graph-bg {
-  fill: var(--slu-input);
-}
-.color-grid {
-  stroke: var(--slu-line);
-}
-.color-point {
-  fill: var(--slu-raised);
-}
-.color-point.selected {
-  fill: currentColor;
-}
-.color-channel.active, .eq-band-tabs button.active {
-  background: var(--slu-hover);
-}
 
 
 /* Floating UI and status feedback use the same surface palette. */
@@ -450,16 +393,16 @@ input[type=range] {
 .jobs-panel .panel-heading {
   background: var(--slu-raised);
 }
-.export-summary,.export-device,.transcribe-source,.recovery-card,.job-card,.tracking-anchors > div{
+.export-summary,.transcribe-source,.recovery-card,.job-card{
   background: var(--slu-surface);
   border-color: var(--slu-line);
 }
 .modal-heading h2, .export-summary strong, .transcribe-source b,
 .recovery-card h3, .job-title b, .dropdown > button,
-.timeline-context > button, .tracking-anchors button {
+.timeline-context > button {
   color: var(--slu-ink);
 }
-.modal-heading p,.form-field > span,.quality-options small,.quality-options > button.active small,.export-device,.export-device b,.export-device small,.transcribe-source,.transcribe-source span,.shortcut-grid > div,.recovery-card p,.recovery-card small,.job-title,.job-title > span,.job-title > button,.job-card p,.jobs-empty,.browser-fallback p{
+.modal-heading p,.form-field > span,.quality-options small,.quality-options > button.active small,.transcribe-source,.transcribe-source span,.shortcut-grid > div,.recovery-card p,.recovery-card small,.job-title,.job-title > span,.job-title > button,.job-card p,.jobs-empty,.browser-fallback p{
   color: var(--slu-muted);
 }
 .recovery-icon, .export-summary-icon {
@@ -489,10 +432,10 @@ input[type=range] {
   border-color: #79534c;
 }
 .toast-error, .toast-error > span, .job-error .job-title,
-.job-error p, .enhancement-error {
+.job-error p {
   color: var(--slu-error);
 }
-.inline-warning, .tracking-error, .gpu-issues > div {
+.inline-warning, .gpu-issues > div {
   background: #30271d;
   border-color: #715b3f;
   color: #e0c19a;
@@ -509,23 +452,21 @@ input[type=range] {
   background: #111110ed;
   color: var(--slu-muted);
 }
-
-
 .gpu-seeking {
   background: #161615ed;
   border-color: var(--slu-line-strong);
   color: var(--slu-muted);
 }
-
-.tracking-view, .enhancement-pictures figure {
-  background: var(--slu-bg);
+.timeline-panel .timeline-clip:focus-visible {
+  outline: 2px solid var(--slu-accent);
+  outline-offset: 2px;
+}
+.jobs-button.active, .asset-proxy-button:hover {
+  color: var(--slu-accent);
+}
+.export-advanced {
   border-color: var(--slu-line);
 }
-.tracking-loading, .enhancement-video-message {
-  background: #0d0d0dcc;
+.export-advanced > summary {
   color: var(--slu-muted);
-}
-.enhancement-pictures figcaption {
-  color: var(--slu-ink);
-  background: var(--slu-surface);
 }

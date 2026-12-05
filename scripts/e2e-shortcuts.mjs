@@ -102,7 +102,7 @@ try{
   await page.keyboard.press('Control+n');await page.waitForFunction(()=>document.querySelector('.preview-gpu-stage').previewRuntime.project.clips.length===0,null,{timeout:10000});
   check('Ctrl+N starts a new project',true,null);
   // At overview scale, trim/fade handles must leave a short clip draggable.
-  await page.getByRole('navigation',{name:'편집 도구'}).getByRole('button',{name:'텍스트',exact:true}).click();
+  await page.getByRole('navigation',{name:'편집 도구'}).getByRole('button',{name:'자막',exact:true}).click();
   await page.getByRole('button',{name:'텍스트 추가',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('.preview-gpu-stage').previewRuntime.project.clips.length===1);
   const tinyId=(await project()).clips[0].id;
@@ -124,17 +124,12 @@ try{
   await page.waitForFunction(()=>document.querySelector('.preview-gpu-stage').previewRuntime.project.clips.length===1);
   const restored=(await project()).clips[0];
   check('paste restores a cut-away text track',restored.trackId===tinyAfter.trackId&&near(restored.start,0)&&near(restored.duration,tinyAfter.duration),restored);
-  // Rename uses an app dialog; its typing/shortcuts cannot edit the timeline.
-  await page.getByLabel('길이',{exact:true}).fill('3');await page.getByLabel('길이',{exact:true}).press('Enter');
-  await seekTo(2);await page.keyboard.press('m');await seekTo(0);await dismissToasts(page);
-  await page.locator('.timeline-marker').dblclick();const markerDialog=page.getByRole('dialog',{name:'마커 이름',exact:true});await markerDialog.waitFor();
-  const markerName=markerDialog.getByRole('textbox',{name:'마커 이름',exact:true});await markerName.fill('첫 장면');
-  await page.keyboard.press('Control+n');await page.keyboard.press('Control+o');
-  check('marker dialog blocks global new/open shortcuts',(await project()).clips.length===1&&await app.evaluate(()=>globalThis.__importAsked)===1,null);
-  await markerName.press('Enter');await markerDialog.waitFor({state:'hidden'});
-  check('marker rename commits in Electron',(await project()).markers?.[0].label==='첫 장면',(await project()).markers);
-  await page.locator('.timeline-marker').dblclick();await page.getByRole('textbox',{name:'마커 이름',exact:true}).fill('취소할 이름');await page.keyboard.press('Escape');
-  check('Escape cancels marker rename',(await project()).markers?.[0].label==='첫 장면',(await project()).markers);
+  // An open dialog owns the keyboard: the global new/open shortcuts must not reach the project.
+  await focusProgram();await page.keyboard.press('F1');const keys=page.getByRole('dialog',{name:'키보드 단축키',exact:true});await keys.waitFor();
+  await page.keyboard.press('Control+n');await page.keyboard.press('Control+o');await page.waitForTimeout(300);
+  check('an open dialog blocks the global new/open shortcuts',(await project()).clips.length===1&&await app.evaluate(()=>globalThis.__importAsked)===1,null);
+  await page.keyboard.press('Escape');await keys.waitFor({state:'hidden'});
+  check('Escape closes the dialog and leaves the project as it was',(await project()).clips.length===1,null);
   check('no page errors',!errors.length,errors);
 }finally{
   await fs.writeFile(path.join(root,'results.json'),JSON.stringify({checks,errors},null,2));

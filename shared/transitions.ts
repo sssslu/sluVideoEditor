@@ -115,8 +115,8 @@ export function transitionGain(plan:TransitionPlan,clipId:string,time:number):nu
 }
 export function visualNodesAt(plan:TransitionPlan,time:number):TransitionVisualNode[] {
   const {project}=plan,tracks=new Map(project.tracks.map((track,index)=>[track.id,{track,index}])),assets=new Map(project.media.map(m=>[m.id,m]));
-  const active=plan.transitions.filter(item=>time>=item.start&&time<item.end&&visualTrackEnabled(project,tracks.get(item.trackId)?.track)),suppressed=new Set(active.flatMap(t=>[t.from.id,t.to.id]));
-  const nodes:TransitionVisualNode[]=project.clips.filter(c=>!suppressed.has(c.id)&&c.text===undefined&&assets.get(c.mediaId||'')?.kind!=='audio'&&time>=c.start&&time<c.start+c.duration&&visualTrackEnabled(project,tracks.get(c.trackId)?.track)).map(clip=>({type:'clip',clip}));
+  const active=plan.transitions.filter(item=>time>=item.start&&time<item.end&&visualTrackEnabled(tracks.get(item.trackId)?.track)),suppressed=new Set(active.flatMap(t=>[t.from.id,t.to.id]));
+  const nodes:TransitionVisualNode[]=project.clips.filter(c=>!suppressed.has(c.id)&&c.text===undefined&&assets.get(c.mediaId||'')?.kind!=='audio'&&time>=c.start&&time<c.start+c.duration&&visualTrackEnabled(tracks.get(c.trackId)?.track)).map(clip=>({type:'clip',clip}));
   for(const item of active)nodes.push({type:'transition',transition:item.transition,from:item.from,to:item.to,progress:transitionProgress(item,time),start:item.start,end:item.end,trackId:item.trackId});
   const clip=(node:TransitionVisualNode)=>node.type==='clip'?node.clip:node.from;
   return nodes.sort((a,b)=>(tracks.get(clip(a).trackId)?.index??0)-(tracks.get(clip(b).trackId)?.index??0)||clip(a).start-clip(b).start);

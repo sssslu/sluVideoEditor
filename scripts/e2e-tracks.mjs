@@ -63,7 +63,7 @@ try{
   await page.waitForFunction(()=>document.querySelector('.preview-gpu-stage').previewRuntime.project.tracks.length===2);
   check('an emptied track is removed',JSON.stringify(await layers())==='["blue","green"]',await layers());
   // Text goes on its own track on top.
-  await page.getByRole('button',{name:'텍스트',exact:true}).first().click();await page.getByRole('button',{name:'텍스트 추가'}).click();
+  await page.getByRole('button',{name:'자막',exact:true}).first().click();await page.getByRole('button',{name:'텍스트 추가'}).click();
   await page.waitForFunction(()=>document.querySelector('.preview-gpu-stage').previewRuntime.project.clips.some(c=>c.text!==undefined));
   const p=await project();check('text gets a track above the pictures',p.tracks.at(-1).type==='text'&&p.tracks.length===3,p.tracks.map(t=>t.type));
   // Trimming the end of a piece stops at the next piece.

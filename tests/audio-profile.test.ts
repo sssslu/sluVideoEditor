@@ -42,7 +42,7 @@ test('the profile measures loudness as BS.1770 does and keeps 10 ms peaks',()=>{
   assert.equal(decodeAudioProfile(new Uint8Array(40)),undefined,'a file that is not a profile is not read as one');
 });
 
-test('timeline loudness follows volume, fades, cuts, mute and solo',()=>{
+test('timeline loudness follows volume, fades, cuts and mute',()=>{
   const asset=media('tone',30),profile=tone([[10,.1],[10,.05],[10,0]]),profiles=new Map([[asset.id,profile]]);
   const lufs=(p:Project)=>{const result=projectLoudness(p,profiles);assert.equal(result.state,'ready');return (result as {lufs:number}).lufs;};
   const loud=project([asset],[cut(asset,0,0,10)]);
@@ -53,7 +53,7 @@ test('timeline loudness follows volume, fades, cuts, mute and solo',()=>{
   // A long fade-out lowers the average a little; silence after the clip changes nothing.
   assert.ok(lufs(project([asset],[cut(asset,0,0,10,{fadeOut:8})]))<lufs(loud)-.5);
   assert.ok(Math.abs(lufs(project([asset],[cut(asset,0,0,10),cut(asset,10,20,10)]))-(-20))<.1);
-  // Muted tracks and zero-volume clips do not count; a solo elsewhere silences this track.
+  // Muted tracks and zero-volume clips do not count.
   const muted=project([asset],[cut(asset,0,0,10)]);muted.tracks=muted.tracks.map(track=>track.id==='audio-1'?{...track,muted:true}:track);
   assert.equal(projectLoudness(muted,profiles).state,'none');
   assert.equal(projectLoudness(project([asset],[cut(asset,0,0,10,{volume:0})]),profiles).state,'none');

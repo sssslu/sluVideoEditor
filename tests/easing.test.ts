@@ -11,10 +11,12 @@ test('splitting and repeated trims preserve every easing curve',()=>{
     for(let t=0;t<trimmed.duration;t+=.13){const expected=interpolate(c,t+3.8),actual=interpolate(trimmed,t);for(const k of ['x','y','scale','rotation','opacity'] as const)assert.ok(Math.abs(expected[k]-actual[k])<1e-8,`${easing}: ${k} ${t}`);}
   }
 });
-test('solo isolates picture and audio independently and respects disabled tracks',()=>{
-  const p=newProject();p.tracks[0].solo=true;
-  assert.equal(visualTrackEnabled(p,p.tracks[0]),true);assert.equal(visualTrackEnabled(p,p.tracks[2]),false);
-  assert.equal(audioTrackEnabled(p,p.tracks[1]),false);p.tracks[0].muted=true;assert.equal(audioTrackEnabled(p,p.tracks[0]),false);
+test('a track shows its picture unless hidden and plays its sound unless muted',()=>{
+  const [video,audio,text]=newProject().tracks;
+  assert.deepEqual([video,audio,text,undefined].map(track=>visualTrackEnabled(track)),[true,false,true,false]);
+  assert.deepEqual([video,audio,text,undefined].map(track=>audioTrackEnabled(track)),[true,true,false,false]);
+  assert.equal(visualTrackEnabled({...video,hidden:true}),false);assert.equal(audioTrackEnabled({...video,hidden:true}),true);
+  assert.equal(audioTrackEnabled({...audio,muted:true}),false);assert.equal(visualTrackEnabled({...video,muted:true}),true);
 });
 test('new image processing parameters are bounded before reaching a shader or filtergraph',()=>{
   const p=newProject();p.clips=[newClip('text-1')];

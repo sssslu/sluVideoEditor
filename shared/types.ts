@@ -4,7 +4,7 @@ export type MediaKind = 'video' | 'audio' | 'image';
  * Optional for legacy projects; refreshed from the original file on opening. */
 export interface MediaTiming {version:1;origin:number;previewOffset:number}
 export interface MediaAsset { id:string; path:string; name:string; kind:MediaKind; duration:number; width:number; height:number; fps:number; hasAudio:boolean; hasAlpha?:boolean; thumbnail?:string; waveform?:number[]; proxyPath?:string; codec?:string; videoStart?:number; videoEnd?:number; sourceRevision?:string;timing?:MediaTiming;videoStreamOrdinal?:number }
-export interface Track { id:string; name:string; type:'video'|'audio'|'text'; muted:boolean; hidden:boolean; locked:boolean; solo?:boolean; height?:number }
+export interface Track { id:string; name:string; type:'video'|'audio'|'text'; muted:boolean; hidden:boolean; locked:boolean; height?:number }
 export type Easing = 'linear'|'ease-in'|'ease-out'|'ease-in-out'|'hold';
 /** Absolute playback rate at a normalized position in the clip's local timeline. */
 export interface SpeedPoint {position:number;speed:number}
@@ -59,9 +59,8 @@ export interface Clip {
   compound?:ClipCompound;
 }
 export interface ClipCompound {derivedMediaId:string;start:number;clips:Clip[];tracks:Track[];transitions?:Transition[]}
-export interface TimelineMarker { id:string; time:number; label:string; color:string }
 export interface Transition {id:string;fromClipId:string;toClipId:string;kind:'dissolve'|'wipe'|'slide'|'zoom';durationFrames:number;easing?:Easing;direction?:'left'|'right'|'up'|'down';audio?:'linear'|'equal-power'|'none'}
-export interface Project { version:1|2|3|4|5|6|7|8|9|10; id:string; name:string; width:number; height:number; fps:number; background:string; media:MediaAsset[]; tracks:Track[]; clips:Clip[]; updatedAt:string; markers?:TimelineMarker[];transitions?:Transition[];colorLuts?:ColorLut[];fileReferences?:ProjectFileReference[] }
+export interface Project { version:1|2|3|4|5|6|7|8|9|10; id:string; name:string; width:number; height:number; fps:number; background:string; media:MediaAsset[]; tracks:Track[]; clips:Clip[]; updatedAt:string; transitions?:Transition[];colorLuts?:ColorLut[];fileReferences?:ProjectFileReference[] }
 export interface SubtitleCue { start:number; end:number; text:string;words?:CaptionWord[] }
 /** One recognized word on the project timeline (seconds). */
 export interface SpeechWord {start:number;end:number;text:string}

@@ -37,8 +37,7 @@ test('extreme supported canvas resizing clamps text size and keyframe positions 
   const small=resizeProject(project,64,64);assert.equal(small.clips[0].fontSize,4);assertProject(small);
   const large=resizeProject({...small,clips:[{...small.clips[0],fontSize:1000,x:16384,y:-16384,keyframes:clip.keyframes}]},7680,7680);assert.equal(large.clips[0].fontSize,1000);assert.equal(large.clips[0].x,16384);assert.equal(large.clips[0].keyframes[0].y,-16384);assertProject(large);assert.equal(project.clips[0].fontSize,64);
 });
-test('source insertion and overwrite do not leave unsaveable millisecond slivers',()=>{
+test('source insertion does not leave unsaveable millisecond slivers',()=>{
   const project=newProject(),existing={...newClip('video-1'),start:0,duration:1.001},incoming={...newClip('video-1'),start:0,duration:1};project.clips=[existing];
-  const overwrite=insertClip(project,incoming,'overwrite');assert.equal(overwrite.length,1);assertProject({...project,clips:overwrite});
   const inserted=insertClip(project,{...incoming,start:1},'insert');assert.equal(inserted.length,2);assert.ok(inserted.every(c=>c.duration>=1/project.fps));assertProject({...project,clips:inserted});
 });

@@ -8,11 +8,6 @@ test('source insertion splits an occupied track, retains source trims, and shift
   const result=insertClip(project,added,'insert'),pieces=result.filter(c=>c.mediaId==='m'&&c.trackId==='video-1');
   assert.equal(result.length,5);assert.equal(result.find(c=>c.id===source.id)?.duration,2);assert.equal(pieces.find(c=>c.start===5)?.in,8);assert.equal(pieces.find(c=>c.start===5)?.duration,4);assert.equal(result.find(c=>c.id==='later')?.start,11);assert.equal(result.find(c=>c.id==='audio')?.start,0);
 });
-test('source overwrite keeps left/right source segments and does not shift following clips',()=>{
-  const project=newProject(),source={...newClip('video-1'),id:'source',mediaId:'m',text:undefined,start:0,duration:6,in:4,speed:2},later={...source,id:'later',start:8};project.clips=[source,later];
-  const added={...newClip('video-1'),id:'added',start:2,duration:3};const result=insertClip(project,added,'overwrite'),right=result.find(c=>c.start===5)!;
-  assert.equal(result.length,4);assert.equal(right.in,14);assert.equal(right.duration,1);assert.notEqual(right.id,source.id);assert.equal(result.find(c=>c.id==='later')?.start,8);
-});
 test('group dragging snaps any selected edge while preserving relative offsets and frame quantization',()=>{
   const a={...newClip('video-1'),id:'a',start:1,duration:2},b={...a,id:'b',start:5,duration:1};const move=moveDelta([a,b],['a','b'],1.05,[7.1],.1,30,true);
   assert.equal(move.delta,1.1);assert.equal(move.guide,7.1);assert.equal(moveDelta([a,b],['a','b'],-100,[],0,30).delta,-1);assert.equal(moveDelta([a,b],['a','b'],1.05,[7.1],.1,30,false).guide,null);

@@ -71,7 +71,7 @@ const INTERMEDIATE_VIDEO=['-c:v','ffv1','-level','3','-g','30','-slices','4','-s
 const INTERMEDIATE_AUDIO=['-c:a','pcm_f32le'];
 const rawVideoFormat=(settings:ExportSettings)=>settings.format==='gif'?'rgb24':settings.intermediate?'yuva444p':'yuv420p';
 const rawVideoBytes=(settings:ExportSettings)=>settings.format==='gif'?3:settings.intermediate?4:1.5;
-const audibleClips=(project:Project)=>project.clips.some(c=>c.text===undefined&&c.volume>0&&project.media.some(m=>m.id===c.mediaId&&(m.kind==='audio'||m.hasAudio))&&audioTrackEnabled(project,project.tracks.find(t=>t.id===c.trackId)));
+const audibleClips=(project:Project)=>project.clips.some(c=>c.text===undefined&&c.volume>0&&project.media.some(m=>m.id===c.mediaId&&(m.kind==='audio'||m.hasAudio))&&audioTrackEnabled(project.tracks.find(t=>t.id===c.trackId)));
 
 export interface EngineContext { ffmpeg:string; ffprobe:string; cacheDir:string; workDir?:string; maxWindowSeconds?:number; gpuProcessing?:boolean; audioStretch?:string; captionRasterFactory?:CaptionRasterFactory; diagnostics?:(event:Record<string,unknown>)=>void }
 export type ProgressCallback = (progress:number, message?:string) => void;
@@ -376,7 +376,7 @@ function textState(c:Clip,time:number){const k=interpolate(c,time),envelope=clip
 export function buildAss(project:Project,settings:ExportSettings,range?:{start:number;end:number}):string {
   const w=settings.width,h=settings.height,sx=w/project.width,sy=h/project.height;
   const styles:string[]=[],events:string[]=[];
-  const text=project.clips.filter(c=>c.text!==undefined&&!c.captionStyle&&visualTrackEnabled(project,project.tracks.find(t=>t.id===c.trackId))).sort((a,b)=>project.tracks.findIndex(t=>t.id===a.trackId)-project.tracks.findIndex(t=>t.id===b.trackId)||a.start-b.start);
+  const text=project.clips.filter(c=>c.text!==undefined&&!c.captionStyle&&visualTrackEnabled(project.tracks.find(t=>t.id===c.trackId))).sort((a,b)=>project.tracks.findIndex(t=>t.id===a.trackId)-project.tracks.findIndex(t=>t.id===b.trackId)||a.start-b.start);
   text.forEach((c,index)=>{
     const font=c.fontFamily.replace(/[\r\n,{}\\]/g,'').slice(0,80)||'Malgun Gothic';
     const border=c.textStyle==='box'?3:1,outline=c.textStyle==='bold'?2.5:c.textStyle==='box'?12:c.textStyle==='title'?1:0,shadow=c.textStyle==='minimal'?1.5:c.textStyle==='bold'?2:0;
@@ -485,7 +485,7 @@ async function canUseCudaScale(media:MediaAsset,ctx:EngineContext,signal?:AbortS
 async function nativeCudaClip(project:Project,settings:ExportSettings,ctx:EngineContext,signal?:AbortSignal):Promise<{clip:Clip;media:MediaAsset}|undefined>{
   if(ctx.gpuProcessing===false||!['mov','mp4','webm'].includes(settings.format))return;
   const tracks=new Map(project.tracks.map(track=>[track.id,track])),assets=new Map(project.media.map(media=>[media.id,media]));
-  const visible=project.clips.filter(clip=>visualTrackEnabled(project,tracks.get(clip.trackId))&&(clip.text!==undefined||assets.get(clip.mediaId||'')?.kind!=='audio'));
+  const visible=project.clips.filter(clip=>visualTrackEnabled(tracks.get(clip.trackId))&&(clip.text!==undefined||assets.get(clip.mediaId||'')?.kind!=='audio'));
   if(visible.length!==1)return;
   const clip=visible[0],media=assets.get(clip.mediaId||'');
   // Non-frame-aligned and trimmed-in sources retain the fully tested general
@@ -553,11 +553,11 @@ export async function renderProjectDirect(project:Project,settings:ExportSetting
   try{
     const assets=new Map(project.media.map(m=>[m.id,m]));const tracks=new Map(project.tracks.map(t=>[t.id,t]));
     const transitionPlan=window?.transitionPlan||compileTransitions(project),exposure=(c:Clip)=>transitionPlan.byClip.get(c.id)!;
-    const pairs=transitionPlan.transitions.filter(item=>visualTrackEnabled(project,tracks.get(item.trackId))&&Math.min(Math.round(windowEnd*fps),Math.ceil(item.end*fps-1e-7))>Math.max(windowFrame,Math.ceil(item.start*fps-1e-7))),paired=new Set(pairs.flatMap(item=>[item.from.id,item.to.id]));
+    const pairs=transitionPlan.transitions.filter(item=>visualTrackEnabled(tracks.get(item.trackId))&&Math.min(Math.round(windowEnd*fps),Math.ceil(item.end*fps-1e-7))>Math.max(windowFrame,Math.ceil(item.start*fps-1e-7))),paired=new Set(pairs.flatMap(item=>[item.from.id,item.to.id]));
     const transitionDevice=settings.transitionProcessing!=='cpu'&&pairs.some(pair=>pair.transition.kind==='slide'||pair.transition.kind==='zoom')?await transitionGpuDevice(ctx,signal):undefined;
-    const visible=(c:Clip)=>c.text===undefined&&assets.get(c.mediaId||'')?.kind!=='audio'&&visualTrackEnabled(project,tracks.get(c.trackId)),order=(a:Clip,b:Clip)=>project.tracks.findIndex(t=>t.id===a.trackId)-project.tracks.findIndex(t=>t.id===b.trackId)||a.start-b.start;
+    const visible=(c:Clip)=>c.text===undefined&&assets.get(c.mediaId||'')?.kind!=='audio'&&visualTrackEnabled(tracks.get(c.trackId)),order=(a:Clip,b:Clip)=>project.tracks.findIndex(t=>t.id===a.trackId)-project.tracks.findIndex(t=>t.id===b.trackId)||a.start-b.start;
     const visuals=project.clips.filter(c=>visible(c)&&(!window||(c.start+exposure(c).visualFrom<windowEnd&&c.start+exposure(c).visualTo>windowStart))).sort(order);
-    const sounds=window?[]:project.clips.filter(c=>c.text===undefined&&assets.get(c.mediaId||'')?.hasAudio&&audioTrackEnabled(project,tracks.get(c.trackId))&&c.volume>0);
+    const sounds=window?[]:project.clips.filter(c=>c.text===undefined&&assets.get(c.mediaId||'')?.hasAudio&&audioTrackEnabled(tracks.get(c.trackId))&&c.volume>0);
     const inputs=window?visuals:format==='wav'?sounds:format==='gif'?visuals:[...new Map([...visuals,...sounds].map(c=>[c.id,c])).values()];
     const first=visuals[0],transitionClips=new Set(transitionPlan.transitions.flatMap(pair=>[pair.from.id,pair.to.id]));
     // The same clip must follow the same color path in every render window.
@@ -843,7 +843,7 @@ export async function renderProject(project:Project,settings:ExportSettings,ctx:
     // Percent-only updates keep the last stage text (they used to replace it with a generic "처리 중").
     const progress:ProgressCallback=(value,message)=>{lastProgress=Math.max(lastProgress,Math.min(.995,value));if(message)stage=message;onProgress?.(lastProgress,[retryNote,stage].filter(Boolean).join(' · ')||undefined);};
     try{
-      if(settings.format!=='wav'&&project.clips.some(clip=>clip.text!==undefined&&clip.captionStyle&&visualTrackEnabled(project,project.tracks.find(track=>track.id===clip.trackId))))captionRaster=await (ctx.captionRasterFactory||(await import('./caption-raster')).createCaptionRaster)(project,settings,control.signal,ctx.diagnostics);
+      if(settings.format!=='wav'&&project.clips.some(clip=>clip.text!==undefined&&clip.captionStyle&&visualTrackEnabled(project.tracks.find(track=>track.id===clip.trackId))))captionRaster=await (ctx.captionRasterFactory||(await import('./caption-raster')).createCaptionRaster)(project,settings,control.signal,ctx.diagnostics);
       const args:string[]=['-threads','2'];
       if(directCuda){
         usedCuda=true;ctx.diagnostics?.({event:'gpu-processing',backend:'cuda-direct',operations:['decode','scale','encode'],clipId:directCuda.clip.id});

@@ -43,8 +43,11 @@ try {
   const page=await app.firstWindow();
   page.on('pageerror',error=>errors.push(String(error)));
   await page.getByRole('button',{name:'가져오기',exact:true}).first().waitFor();
-  await page.getByRole('button',{name:'설정',exact:true}).click();
-  await page.waitForFunction(()=>Boolean(document.querySelectorAll('.settings-values dd')[2]?.textContent?.trim()),null,{timeout:90000});
+  // The first device check must be over before its answer is replaced below.
+  if(legacy){
+    await page.getByRole('button',{name:'설정',exact:true}).click();
+    await page.waitForFunction(()=>Boolean(document.querySelectorAll('.settings-values dd')[2]?.textContent?.trim()),null,{timeout:90000});
+  }else await page.evaluate(()=>window.studio.getSystemInfo());
   // Only device capabilities and the export IPC sink are mocked. The real
   // editor renders its normal dialog and submits its own settings callback.
   await app.evaluate(({ipcMain})=>{
@@ -55,8 +58,8 @@ try {
       return null;
     });
   });
-  await page.getByRole('button',{name:'텍스트',exact:true}).first().click();
-  await page.getByRole('button',{name:'줄 배경 텍스트 삽입',exact:true}).click();
+  await page.getByRole('button',{name:legacy?'텍스트':'자막',exact:true}).first().click();
+  await page.getByRole('button',{name:legacy?'줄 배경 텍스트 삽입':'텍스트 추가',exact:true}).click();
   assert.equal(await page.locator('.timeline-clip').count(),1);
   const codec=page.getByLabel('비디오 코덱',{exact:true});
   const encoder=page.getByLabel('인코더 선택',{exact:true});
@@ -72,10 +75,18 @@ try {
       ipcMain.handle('system:info',()=>({version:app.getVersion(),ffmpegVersion:'mocked capabilities',gpu:label,
         encoders:capabilities,hardwareAcceleration:capabilities.length>0,modelReady:false,modelDirectory:'',cacheDirectory:''}));
     },{capabilities,label});
-    await page.getByRole('button',{name:'설정',exact:true}).click();
-    await page.getByRole('button',{name:'하드웨어 상태 새로고침',exact:true}).click();
-    await page.getByText(label,{exact:true}).waitFor();
-    await page.getByRole('button',{name:'내보내기',exact:true}).click();
+    if(legacy){
+      await page.getByRole('button',{name:'설정',exact:true}).click();
+      await page.getByRole('button',{name:'하드웨어 상태 새로고침',exact:true}).click();
+      await page.getByText(label,{exact:true}).waitFor();
+      await page.getByRole('button',{name:'내보내기',exact:true}).click();
+    }else{
+      // The dialog asks for the device list as it opens; 고급 holds the codec, the encoder and the device name.
+      await page.getByRole('button',{name:'내보내기',exact:true}).click();
+      const more=page.locator('.export-advanced');
+      if(!await more.evaluate(element=>element.open))await more.locator('summary').click();
+      await page.getByText(label,{exact:true}).waitFor();
+    }
     await codec.waitFor();
     // AV1 is offered in MP4 only; MOV (the lossless-PCM default) cannot carry it.
     await format.selectOption('mp4');
