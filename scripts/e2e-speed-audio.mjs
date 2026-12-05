@@ -1,4 +1,4 @@
-import {launchTestElectron} from './e2e-launch.mjs';
+import {launchTestElectron,electronTestArgs} from './e2e-launch.mjs';
 
 import {promises as fs} from 'node:fs';
 import path from 'node:path';
@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 const root=path.resolve('.test-artifacts/speed-audio');await fs.mkdir(root,{recursive:true});
 const profile=path.join(root,`profile-${Date.now()}`),env={...process.env,SLU_USER_DATA:profile};delete env.ELECTRON_RUN_AS_NODE;
 const example=JSON.parse(await fs.readFile('examples/AURORA.sluproj','utf8')),clip=example.clips.find(c=>c.mediaId&&example.media.find(m=>m.id===c.mediaId)?.kind==='video');
-const app=await launchTestElectron({args:['.'],env,timeout:90000}),page=await app.firstWindow(),results=[],errors=[];page.on('dialog',dialog=>dialog.accept());page.on('pageerror',error=>errors.push(String(error)));
+// The example records the folder it was made in; its media sits beside it in this checkout.
+for(const media of example.media)media.path=path.resolve('examples',path.basename(media.path));
+const app=await launchTestElectron({args:electronTestArgs(),env,timeout:90000}),page=await app.firstWindow(),results=[],errors=[];page.on('dialog',dialog=>dialog.accept());page.on('pageerror',error=>errors.push(String(error)));
 try{
   await page.getByRole('button',{name:'가져오기',exact:true}).first().waitFor();
   for(const rate of [1,.1,16]){

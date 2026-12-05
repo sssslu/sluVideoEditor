@@ -95,19 +95,17 @@ function By-ButtonPrefix([string]$Prefix,$Parent=$window){
     $Parent.FindAll($treeScope,$type) | Where-Object {$_.Current.Name.StartsWith($Prefix)} | Select-Object -First 1
   } $Prefix
 }
-function Find-Aurora([string]$Query,[string]$Start){
-  Invoke-Control (By-ButtonPrefix '클립 찾기')
-  $find=Control '타임라인 클립 찾기'
-  $combo=By-Property $find ([Windows.Automation.AutomationElement]::ControlTypeProperty) ([Windows.Automation.ControlType]::ComboBox)
-  if(-not $combo){$combo=By-Property $find ([Windows.Automation.AutomationElement]::ControlTypeProperty) ([Windows.Automation.ControlType]::Edit)}
-  Type-Value $combo $Query
-
-  $result=Wait-For {
-    $buttons=$find.FindAll($treeScope,$all) | Where-Object {$_.Current.Name -like ("*Aurora*"+$Start)}
-    $buttons | Select-Object -First 1
-  } 'matching clip with requested start'
-  Invoke-Control $result
-  Wait-For { -not (Get-Control '타임라인 클립 찾기') -and (Get-Control '클립 이름').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -eq '01 - Aurora motion.mp4' } 'selected search result' | Out-Null
+# A timeline clip is a button named "트랙 N <track>, <clip>, <start>초부터 <length>초"; its pressed state is the selection.
+function Select-Aurora([string]$Start){
+  $clip=Wait-For {
+    $type=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Button)
+    $window.FindAll($treeScope,$type) | Where-Object {$_.Current.Name -like ('*, 01 - Aurora motion.mp4, '+$Start+'초부터*')} | Select-Object -First 1
+  } "clip starting at $Start"
+  Invoke-Control $clip
+  Wait-For {
+    $toggle=$null
+    $clip.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern,[ref]$toggle) -and $toggle.Current.ToggleState -eq [Windows.Automation.ToggleState]::On -and (Get-Control '클립 이름').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -eq '01 - Aurora motion.mp4'
+  } "selected clip at $Start" | Out-Null
 }
 function Dump-Tree($Parent,[string]$File) {
   $rows=@(foreach($e in $Parent.FindAll($treeScope,$all)){try{[PSCustomObject]@{name=$e.Current.Name;type=$e.Current.ControlType.ProgrammaticName;id=$e.Current.AutomationId;class=$e.Current.ClassName;enabled=$e.Current.IsEnabled;offscreen=$e.Current.IsOffscreen;patterns=@($e.GetSupportedPatterns() | ForEach-Object {$_.ProgrammaticName})}}catch{}})
@@ -145,11 +143,10 @@ try {
   Press '프로그램'
   Seek '00:00:05:00'
   Press '플레이헤드에서 분할 (Ctrl+B)'
-  Press '텍스트' (Control '편집 도구')
+  Press '자막' (Control '편집 도구')
   Press '텍스트 추가'
   $caption='SLU EDIT TEST'
   Type-Value (Control '텍스트 내용') 'SLU EDIT DRAFT'
-  Press '자막' (Control '편집 도구')
   Press '찾아 바꾸기'
   Type-Value (Control '찾을 자막 내용') 'DRAFT'
   Type-Value (Control '바꿀 자막 내용') 'TEST'
@@ -163,18 +160,18 @@ try {
   $video=@($project.clips | Where-Object mediaId | Sort-Object start)
   $text=@($project.clips | Where-Object {$_.text -eq $caption})
   if($video.Count -ne 2 -or $video[0].start -ne 0 -or $video[0].duration -ne 5 -or $video[1].start -ne 5 -or $text.Count -ne 1 -or $text[0].start -ne 5){throw 'Saved cut or caption does not match edit'}
-  Find-Aurora 'Aurora' '00:00:05:00'
+  Select-Aurora '5.000'
   Press '색상' (Control '속성 패널')
   Press '따뜻하게' (Control '속성 패널')
-  Press '색 보정 복사'
-  Find-Aurora '00:00:00:00' '00:00:00:00'
-  Press '색 보정 붙여넣기'
+  Select-Aurora '0.000'
+  Press '따뜻하게' (Control '속성 패널')
   Press '오디오' (Control '속성 패널')
   Press '선택 클립 음량 맞추기'
   $gain=Wait-For {
     $sliders=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Slider)
-    (Control '속성 패널').FindAll($treeScope,$sliders) | Where-Object {$_.Current.Name -eq '게인'} | Select-Object -First 1
-  } 'gain slider'
+    (Control '속성 패널').FindAll($treeScope,$sliders) | Where-Object {$_.Current.Name -eq '볼륨'} | Select-Object -First 1
+  } 'volume slider'
+  # The slider reads in dB: 0 until the measured level is applied.
   Wait-For { [Math]::Abs($gain.GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern).Current.Value) -gt .01 } 'measured gain applied' 60 | Out-Null
   Press '작업 패널 닫기'
   Press '프로젝트 저장 (Ctrl+S)'
@@ -205,7 +202,7 @@ try {
   Seek '00:00:06:00'
   Start-Sleep -Milliseconds 1100
   Snapshot 'finished'
-  $proof=[ordered]@{passed=$true;version=$projectVersion;project=$saved;output=$output;screenshot=(Join-Path $caseDir 'finished.png');checks=@('native-import','two-cuts-at-frame-150','caption-at-five','caption-replace','save-project','find-later-duplicate','color-copy-paste','match-measured-gain','undo-three-edits','render-mp4','reimport-output','capture-at-six')}
+  $proof=[ordered]@{passed=$true;version=$projectVersion;project=$saved;output=$output;screenshot=(Join-Path $caseDir 'finished.png');checks=@('native-import','two-cuts-at-frame-150','caption-at-five','caption-replace','save-project','select-later-duplicate','color-preset-two-clips','match-measured-gain','undo-three-edits','render-mp4','reimport-output','capture-at-six')}
   $proof['checkedAt']=[DateTime]::UtcNow.ToString('o')
   $proof['executable']=$start.FileName
   $proof['scope']=if($Source){'development Windows UI'}else{'installed Windows UI'}
