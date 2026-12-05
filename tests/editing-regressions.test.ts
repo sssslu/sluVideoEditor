@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {newProject,newClip,splitClip,interpolate,keyframeBase,localizeEnvelope} from '../shared/project';
 import {assertProject} from '../shared/validation';
 import {estimateCaptionWords,assertCaptionWords} from '../shared/captions';
-import {insertFreeze} from '../src/freeze';
 import {fadeAt} from '../src/preview/math';
 import {transitionHitRegions} from '../src/preview/renderer';
 import type {Clip,MediaAsset,Transition} from '../shared/types';

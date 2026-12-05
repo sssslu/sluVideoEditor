@@ -3,12 +3,11 @@ import { promises as fs, existsSync, createReadStream } from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { probeMedia, enrichMedia, THUMBNAIL_SUFFIX, createProxy, detectEncoders, renderProject, CancelledError, type EngineContext, type ProgressCallback } from './media';
 import { installSpeechModel, transcribeMedia, parseSrt, decodeSubtitleText, formatSrt, modelReady, SPEECH_MODELS, type ServiceContext } from './services';
-import {parseCube,MAX_LUT_BYTES} from '../shared/color';
 import { installSpeechEngine,speechCudaReady,recognizeAudioFile } from './speech';
 import { speechAudioProject,refineWordTimes } from '../shared/caption-timing';
 import { speechEnvelope } from './speech-envelope';
@@ -212,11 +211,6 @@ async function getSystemInfo():Promise<SystemInfo>{
 async function chooseSave(defaultPath:string,extensions:string[]){if(!win)return null;const r=await dialog.showSaveDialog(win,{defaultPath,filters:[{name:extensions.join(', ').toUpperCase(),extensions}],properties:['createDirectory','showOverwriteConfirmation']});return r.canceled?null:r.filePath||null;}
 function setupIPC(){
   handler('system:info',getSystemInfo);
-  handler('color:import-lut',async()=>{
-    const result=await dialog.showOpenDialog(win!,{title:'3D LUT 가져오기',properties:['openFile'],filters:[{name:'3D LUT',extensions:['cube']}]});if(result.canceled)return null;
-    const file=result.filePaths[0];if(!localFilePath(file)||path.extname(file).toLowerCase()!=='.cube')throw new Error('로컬 .cube 파일을 선택하세요.');
-    const handle=await fs.open(file,'r');try{const info=await handle.stat();if(!info.isFile()||info.size>MAX_LUT_BYTES)throw new Error('LUT 파일은 16MiB 이하여야 합니다.');const buffer=Buffer.alloc(info.size+1);let offset=0;while(offset<buffer.length){const {bytesRead}=await handle.read(buffer,offset,buffer.length-offset,offset);if(!bytesRead)break;offset+=bytesRead;}if(offset!==info.size)throw new Error('LUT 파일을 읽는 중 크기가 바뀌었습니다.');const lut=parseCube(new TextDecoder('utf-8',{fatal:true}).decode(buffer.subarray(0,offset)),path.basename(file,'.cube'));return {...lut,id:createHash('sha256').update(JSON.stringify(lut)).digest('hex')};}finally{await handle.close();}
-  });
   handler('system:help',async()=>{const result=await shell.openPath(path.join(docsRoot,'사용설명서.html'));if(result)throw new Error(result);});
   handler('system:reveal',async(file:string)=>{if(typeof file!=='string'||!allowedFiles.has(key(file)))throw new Error('알 수 없는 파일입니다.');shell.showItemInFolder(file);});
   handler('media:import',async(files?:string[])=>{

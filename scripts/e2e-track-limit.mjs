@@ -131,7 +131,7 @@ async function invoke(operation,assets){
   }
   if(operation.action==='detach'){
     await selectClip('detach-source');
-    const section=page.locator('.inspector').getByRole('button',{name:'미디어',exact:true});
+    const section=page.locator('.inspector').getByRole('button',{name:'도구',exact:true});
     if(await section.getAttribute('aria-expanded')==='false')await section.click();
     await page.getByRole('button',{name:'오디오 분리',exact:true}).click();
   }

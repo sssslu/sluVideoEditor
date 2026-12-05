@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import {newClip,newProject} from '../shared/project';
-import {assertMedia,assertProject} from '../shared/validation';
+import {assertMedia} from '../shared/validation';
 import {mergeAsset} from '../src/editor';
 import {probeMedia,runProcess,type EngineContext} from '../electron/media';
 import {readSourceRevision,sourceRevisionFromStat} from '../electron/source-revision';

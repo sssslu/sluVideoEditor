@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newClip,newProject} from '../shared/project';
-import {parseCube} from '../shared/color';
+import {identityLut} from './lut';
 import type {MediaAsset,Project} from '../shared/types';
 import {combinationSignature} from '../src/combine-snapshot';
 
 const media:MediaAsset={id:'source',path:'C:/source.mp4',name:'source',kind:'video',duration:20,width:200,height:100,fps:30,hasAudio:false,sourceRevision:'a'.repeat(64),videoStart:0,videoEnd:20};
-const lut={...parseCube('LUT_3D_SIZE 2\n'+Array.from({length:8},(_,i)=>[i%2,Math.floor(i/2)%2,Math.floor(i/4)%2].join(' ')).join('\n')),id:'lut'};
+const lut=identityLut('lut');
 function scene():Project{
   const project=newProject();project.media=[media];project.colorLuts=[lut];
   project.clips=[{...newClip('video-1',media,4),id:'source-clip',duration:4,in:2,colorGrade:{enabled:true,intensity:1,lutId:lut.id}},{...newClip('text-1',undefined,5),id:'caption',duration:2}];

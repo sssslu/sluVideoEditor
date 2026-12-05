@@ -4,13 +4,13 @@ import {newClip,newProject} from '../shared/project';
 import {assertProject} from '../shared/validation';
 import {applyCombination,combinationProject,planCombination,uncombineClip} from '../shared/combine';
 import {restoreColorLuts} from '../shared/color-edits';
-import {parseCube} from '../shared/color';
+import {identityLut} from './lut';
 import {walkClips,mapClipTree} from '../shared/clip-tree';
 import type {Clip,MediaAsset,Project} from '../shared/types';
 
 const media:MediaAsset={id:'source',path:'C:/source.mp4',name:'source',kind:'video',duration:20,width:200,height:100,fps:30,hasAudio:false,sourceRevision:'a'.repeat(64)};
 const derived=(id:string,duration:number):MediaAsset=>({...media,id,path:`C:/${id}.mov`,duration,hasAlpha:true});
-const lut={...parseCube('LUT_3D_SIZE 2\n'+Array.from({length:8},(_,i)=>[i%2,Math.floor(i/2)%2,Math.floor(i/4)%2].join(' ')).join('\n')),id:'lut'};
+const lut=identityLut('lut');
 function scene():Project{
   const p=newProject();p.media=[media];p.colorLuts=[lut];
   p.clips=[{...newClip('video-1',media,4),id:'source-clip',duration:4,in:2,colorGrade:{enabled:true,intensity:1,lutId:lut.id}},{...newClip('text-1',undefined,5),id:'caption',duration:2}];

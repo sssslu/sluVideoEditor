@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {newProject,newClip} from '../shared/project';
 import type {MediaAsset,Track} from '../shared/types';
 import {assertProject} from '../shared/validation';
-import {parseCube} from '../shared/color';
+import {identityLut} from './lut';
 import {captureClipClipboard,pasteClipClipboard} from '../src/clip-clipboard';
 import {pruneEmptiedTracks} from '../src/timeline-model';
 
@@ -58,7 +58,7 @@ test('track, clip and timeline limits fail atomically, including overlap-created
 });
 
 test('copy and paste retain compound-internal LUTs and untouched internal IDs',()=>{
-  const inner=scene(),lut={...parseCube('LUT_3D_SIZE 2\n'+Array.from({length:8},(_,i)=>`${i%2} ${Math.floor(i/2)%2} ${Math.floor(i/4)%2}`).join('\n')),id:'inner-lut'};
+  const inner=scene(),lut=identityLut('inner-lut');
   inner.clips=[{...newClip('video-1',media),id:'source-clip'},{...newClip('text-1'),id:'caption',duration:12}];
   inner.clips[0].colorGrade={enabled:true,intensity:1,lutId:lut.id};inner.colorLuts=[lut];
   const derived={...media,id:'derived',path:'C:\\derived.mp4'};

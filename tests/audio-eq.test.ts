@@ -2,18 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {promises as fs} from 'node:fs';
 import path from 'node:path';
-import {defaultEQ,assertAudioEQ,bandCoefficients,eqResponse,AudioEQProcessor,patchAudioEQs,eqFFmpegFilters} from '../shared/audio-eq';
+import {defaultEQ,assertAudioEQ,bandCoefficients,compileEQ,AudioEQProcessor,eqFFmpegFilters} from '../shared/audio-eq';
 import {newClip,newProject,splitClip} from '../shared/project';
 import {assertProject} from '../shared/validation';
 import {readProject,serializeProject} from '../electron/project-store';
 import {TimelineAudioMixer} from '../electron/render-audio';
 import {probeMedia,runProcess,renderProject,renderProjectDirect} from '../electron/media';
-import type {Clip,EQKind} from '../shared/types';
+import type {AudioEQ,Clip,EQKind} from '../shared/types';
 
 const root=path.resolve('.test-artifacts/audio-eq'),rate=48000;
 const ctx={ffmpeg:path.resolve('resources/bin/ffmpeg.exe'),ffprobe:path.resolve('resources/bin/ffprobe.exe'),audioStretch:path.resolve('resources/bin/slu-audio-stretch.exe'),cacheDir:path.join(root,'cache'),gpuProcessing:false};
 const ff=(args:string[])=>runProcess(ctx.ffmpeg,['-v','error','-nostdin','-y',...args]);
 const single=(type:EQKind,frequency=1000,gain=6,q=1)=>{const eq=defaultEQ();eq.bands.forEach(b=>b.enabled=false);eq.bands[2]={type,frequency,gain,q,enabled:true};return eq;};
+/** Gain in dB that the compiled filters give a sine of `frequency`. */
+function eqResponse(eq:AudioEQ|undefined,frequency:number,sampleRate=rate):number {
+  const {filters,gain}=compileEQ(eq,sampleRate),w=2*Math.PI*Math.min(frequency,sampleRate*.5)/sampleRate;
+  const power=(v:number[])=>{const real=v[0]+v[1]*Math.cos(w)+v[2]*Math.cos(2*w),imag=v[1]*Math.sin(w)+v[2]*Math.sin(2*w);return real*real+imag*imag;};
+  return 20*Math.log10(Math.max(1e-12,gain))+filters.reduce((db,f)=>db+10*Math.log10(Math.max(1e-24,power(f.b))/Math.max(1e-24,power(f.a))),0);
+}
 test('EQ coefficient response has analytic peak/pass/shelf endpoints and boost/cut symmetry',()=>{
   assert.equal(eqResponse(defaultEQ(),1000),0);
   for(const sr of [8000,44100,48000,96000,192000]){
@@ -34,10 +40,10 @@ test('Stereo DSP retains independent state and byte-identical output across arbi
   const whole=input.slice(),parts=input.slice();new AudioEQProcessor(eq).process(whole);const processor=new AudioEQProcessor(eq);for(let i=0;i<parts.length;i+=1994)processor.process(parts.subarray(i,i+1994));assert.deepEqual(parts,whole);assert.ok(whole.every((n,i)=>i%2===0||n===0));
   const bypass=input.slice();new AudioEQProcessor({...eq,enabled:false}).process(bypass);assert.deepEqual(bypass,input);const flat=input.slice();new AudioEQProcessor(defaultEQ()).process(flat);assert.deepEqual(flat,input);
 });
-test('EQ validation rejects malformed/old-format data and edits skip locked/text/image clips',async()=>{
+test('EQ validation rejects malformed/old-format data, and an EQ survives a split and save/reopen',async()=>{
   const valid=defaultEQ();for(const invalid of [null,{}, {...valid,enabled:1},{...valid,output:Infinity},{...valid,bands:[]},...['frequency','gain','q'].map(k=>({...valid,bands:valid.bands.map((b,i)=>i?b:{...b,[k]:NaN})}))])assert.throws(()=>assertAudioEQ(invalid));
   const p=newProject(),m={id:'audio',path:'test.wav',name:'audio',kind:'audio' as const,duration:4,width:0,height:0,fps:0,hasAudio:true};p.media=[m,{...m,id:'image',kind:'image',hasAudio:false}];p.tracks.push({...p.tracks[1],id:'locked',locked:true});p.clips=[newClip('audio-1',m),newClip('locked',m),newClip('text-1'),newClip('video-1',p.media[1])];
-  const changed=patchAudioEQs(p,new Set(p.clips.map(c=>c.id)),()=>single('peaking'));assert.ok(changed.clips[0].audioEQ);assert.ok(changed.clips.slice(1).every(c=>!c.audioEQ));assertProject(changed);assert.throws(()=>assertProject({...changed,version:5}));
+  const changed={...p,clips:[{...p.clips[0],audioEQ:single('peaking')},...p.clips.slice(1)]};assertProject(changed);assert.throws(()=>assertProject({...changed,version:5}));
   const pieces=splitClip(changed.clips[0],2)!;assert.deepEqual(pieces[0].audioEQ,pieces[1].audioEQ);const split={...changed,clips:[...pieces,...changed.clips.slice(1)]};await fs.mkdir(root,{recursive:true});const file=path.join(root,'eq-roundtrip.sluproj');await fs.writeFile(file,serializeProject(split));assert.deepEqual(await readProject(file),JSON.parse(JSON.stringify(split)));
   await fs.writeFile(file,JSON.stringify({...p,version:5}));assert.equal((await readProject(file)).version,10);assert.ok((await readProject(file)).clips.every(c=>!c.audioEQ));
 });

@@ -5,7 +5,6 @@ import {newClip,newProject} from '../shared/project';
 import {assertProject} from '../shared/validation';
 import {defaultCaptionStyle,unifyTextClips} from '../shared/captions';
 import {applyCaptionSync,mergeCaptions,splitCaption} from '../shared/caption-timing';
-import {patchColorGrades} from '../shared/color-edits';
 import {resizeProject,scaleSelectionSpeed} from '../src/editor';
 import {pushFollowers} from '../src/timeline-model';
 import {unsupportedCaptionGlyphs} from '../src/captions/glyphs';
@@ -54,13 +53,6 @@ test('text kept inside a combined clip is converted with the rest of an old proj
 test('changing the canvas size scales per-character sizes with the text',()=>{
   const p={...withText([caption('a','강조 단어',0,2,{fontSize:64,textRuns:[{from:0,to:2,size:96},{from:3,to:5,color:'#ffcc00'}]})]),width:1920,height:1080},tall=resizeProject(p,1080,1920);
   const clip=tall.clips[0];assert.ok(Math.abs(clip.textRuns![0].size!/clip.fontSize-96/64)<1e-9);assert.equal(clip.textRuns![1].size,undefined);
-});
-test('resetting one colour curve removes that channel and keeps the others',()=>{
-  const media={id:'m',path:'C:/v.mp4',name:'v',kind:'video' as const,duration:5,width:1920,height:1080,fps:30,hasAudio:false},clip={...newClip('video-1',media),id:'v'};
-  let p:Project={...newProject(),media:[media],clips:[clip]};const points=[{x:0,y:0},{x:.5,y:.7},{x:1,y:1}];
-  p=patchColorGrades(p,new Set(['v']),{curves:{red:points,blue:points}});assert.deepEqual(Object.keys(p.clips[0].colorGrade!.curves!).sort(),['blue','red']);
-  p=patchColorGrades(p,new Set(['v']),{curves:{red:undefined}});assert.deepEqual(Object.keys(p.clips[0].colorGrade!.curves!),['blue']);
-  p=patchColorGrades(p,new Set(['v']),{curves:{blue:undefined}});assert.equal(p.clips[0].colorGrade!.curves,undefined);assert.doesNotThrow(()=>assertProject(p));
 });
 test('characters that draw nothing do not hide a caption or stop the export',()=>{
   assert.deepEqual(unsupportedCaptionGlyphs('붙여\u200b넣은\ufeff 자막\u200e\u00ad'),[]);

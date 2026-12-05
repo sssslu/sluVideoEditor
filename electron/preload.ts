@@ -1,7 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { StudioAPI, JobEvent } from '../shared/types';
 const api:StudioAPI={
-  importColorLut:()=>ipcRenderer.invoke('color:import-lut'),
   importMedia:(paths)=>ipcRenderer.invoke('media:import',paths),
   getPathForFile:(file)=>webUtils.getPathForFile(file),
   mediaUrl:(path)=>`slu-media://file/${encodeURIComponent(path)}`,

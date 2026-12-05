@@ -4,7 +4,6 @@ export const COLOR_CHANNELS:ColorChannel[]=['master','red','green','blue'];
 export const HSL_BANDS:HslBand[]=['red','yellow','green','cyan','blue','magenta'];
 export const HSL_LUT_SIZE=33;
 export const CURVE_SAMPLES=4096;
-export const MAX_LUT_BYTES=16*1024*1024;
 export const MAX_PROJECT_LUT_VALUES=2_000_000;
 export const IDENTITY_CURVE:ColorPoint[]=[{x:0,y:0},{x:1,y:1}];
 export const clampColor=(value:number)=>Math.max(0,Math.min(1,value));
@@ -55,29 +54,6 @@ export function assertColorGrade(value:unknown,luts:ReadonlySet<string>):asserts
 }
 
 /** Strict bounded 3D .cube reader. Ambiguous/mixed 1D+3D files must not silently change the look. */
-export function parseCube(text:string,name='LUT'):Omit<ColorLut,'id'> {
-  if(text.length>MAX_LUT_BYTES||text.includes('\0'))throw new Error('LUT 파일은 16MiB 이하의 텍스트여야 합니다.');
-  let size=0,title=name.replace(/[\x00-\x1f]/g,' ').trim().slice(0,200)||'LUT',started=false;
-  let domainMin:[number,number,number]=[0,0,0],domainMax:[number,number,number]=[1,1,1];
-  const seen=new Set<string>(),data:number[]=[];
-  const number=(s:string)=>{if(!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s))throw new Error('LUT에 숫자가 아닌 값이 있습니다.');const n=Number(s);if(!finite(n,-16,16))throw new Error('LUT 값은 -16–16 범위여야 합니다.');return n;};
-  for(const original of text.replace(/^\uFEFF/,'').split(/\r?\n/)){
-    if(original.length>4096)throw new Error('LUT 데이터 줄이 너무 깁니다.');
-    const line=original.trim();if(!line||line.startsWith('#'))continue;
-    if(line.startsWith('TITLE')){const match=/^TITLE\s+"([^"\x00-\x1f]{1,200})"\s*(?:#.*)?$/.exec(line);if(started||seen.has('TITLE')||!match)throw new Error('LUT 제목이 잘못되었습니다.');seen.add('TITLE');title=match[1];continue;}
-    const fields=line.split('#')[0].trim().split(/\s+/),key=fields[0];
-    if(/^[A-Z][A-Z0-9_]*$/.test(key)){
-      if(started||seen.has(key))throw new Error('LUT 헤더의 순서 또는 중복 항목이 잘못되었습니다.');seen.add(key);
-      if(key==='LUT_3D_SIZE'){size=Number(fields[1]);if(fields.length!==2||!/^\d+$/.test(fields[1])||!Number.isInteger(size)||size<2||size>65)throw new Error('3D LUT 크기는 2–65여야 합니다.');}
-      else if(key==='DOMAIN_MIN'||key==='DOMAIN_MAX'){if(fields.length!==4||seen.has('LUT_3D_INPUT_RANGE'))throw new Error('LUT 입력 범위가 모호합니다.');const values=fields.slice(1).map(number) as [number,number,number];if(key==='DOMAIN_MIN')domainMin=values;else domainMax=values;}
-      else if(key==='LUT_3D_INPUT_RANGE'){if(fields.length!==3||seen.has('DOMAIN_MIN')||seen.has('DOMAIN_MAX'))throw new Error('LUT 입력 범위가 모호합니다.');domainMin=[number(fields[1]),number(fields[1]),number(fields[1])];domainMax=[number(fields[2]),number(fields[2]),number(fields[2])];}
-      else throw new Error(`지원하지 않는 LUT 항목: ${key}. 3D .cube 파일을 사용하세요.`);
-    }else{
-      started=true;if(!size||fields.length!==3||data.length>=size**3*3)throw new Error('LUT 크기와 색상 데이터 개수가 다릅니다.');for(const value of fields)data.push(number(value));
-    }
-  }
-  const result={name:title,size,domainMin,domainMax,encoding:'f32le' as const,data:encodeLutData(data)};assertColorLut({...result,id:'import'});return result;
-}
 
 /** Shape-preserving cubic Hermite interpolation: no overshoot between neighboring points. */
 export function curveEvaluator(points:ColorPoint[]=IDENTITY_CURVE):(x:number)=>number {

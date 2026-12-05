@@ -1,4 +1,4 @@
-import type {AudioEQ,EQBand,EQKind,Project} from './types';
+import type {AudioEQ,EQBand,EQKind} from './types';
 
 export const EQ_KINDS:EQKind[]=['highpass','lowshelf','peaking','highshelf','lowpass'];
 export function defaultEQ():AudioEQ {return {enabled:true,output:0,bands:[
@@ -34,11 +34,6 @@ export function compileEQ(eq:AudioEQ|undefined,rate:number){
   if(!Number.isFinite(rate)||rate<8000)throw new Error('Unsupported EQ sample rate');
   return {filters:eq?.enabled?eq.bands.flatMap(b=>{const c=bandCoefficients(b,rate);return c?[c]:[];}):[],gain:eq?.enabled?10**(eq.output/20):1};
 }
-export function eqResponse(eq:AudioEQ|undefined,frequency:number,rate=48000):number {
-  const {filters,gain}=compileEQ(eq,rate),w=2*Math.PI*Math.min(frequency,rate*.5)/rate;
-  const power=(v:number[])=>{const real=v[0]+v[1]*Math.cos(w)+v[2]*Math.cos(2*w),imag=v[1]*Math.sin(w)+v[2]*Math.sin(2*w);return real*real+imag*imag;};
-  return 20*Math.log10(Math.max(1e-12,gain))+filters.reduce((db,f)=>db+10*Math.log10(Math.max(1e-24,power(f.b))/Math.max(1e-24,power(f.a))),0);
-}
 /** Double state, float32 between stages like native WebAudio IIR nodes.
  * One instance per continuous clip, after time stretching and before gain/fades. */
 export class AudioEQProcessor {
@@ -51,14 +46,6 @@ export class AudioEQProcessor {
     }
     if(this.gain!==1)for(let i=0;i<samples.length;i++)samples[i]*=this.gain;
   }
-}
-export function patchAudioEQs(project:Project,ids:ReadonlySet<string>,update:(current:AudioEQ)=>AudioEQ|undefined):Project {
-  const clips=project.clips.map(clip=>{
-    const media=project.media.find(m=>m.id===clip.mediaId);
-    if(!ids.has(clip.id)||clip.text!==undefined||!media?.hasAudio||media.kind==='image'||project.tracks.find(t=>t.id===clip.trackId)?.locked)return clip;
-    const audioEQ=update(clip.audioEQ||defaultEQ());if(audioEQ)assertAudioEQ(audioEQ);return {...clip,audioEQ};
-  });
-  return clips.every((c,i)=>c===project.clips[i])?project:{...project,version:10,clips};
 }
 export function eqFFmpegFilters(eq:AudioEQ|undefined,rate=48000):string[]{
   const {filters,gain}=compileEQ(eq,rate);

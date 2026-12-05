@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newClip,newProject} from '../shared/project';
 import {assertProject} from '../shared/validation';
-import {changeClipSpeedCurve} from '../src/editor';
 import {boundedFrameStart,boundedNudgeDelta} from '../src/timeline-model';
 
 const near=(actual:number,expected:number)=>assert.ok(Math.abs(actual-expected)<1e-9,`${actual} !== ${expected}`);
@@ -15,7 +14,7 @@ const move=(clips:readonly {start:number;duration:number}[],frames:number,fps:nu
 };
 
 test('right nudge at the 24-hour boundary rejects a partial frame for a fractional curve duration',()=>{
-  const curved=changeClipSpeedCurve({...newClip('text-1'),duration:2.02},[{position:0,speed:1},{position:1,speed:3}],30);
+  const curved={...newClip('text-1'),duration:1.01,speedCurve:[{position:0,speed:1},{position:1,speed:3}]};
   near(curved.duration,1.01);
   const clip={...curved,start:86398+29/30};
   assertProject({...newProject(),clips:[clip]});
@@ -63,7 +62,7 @@ test('nudge supports frame rates through 120 fps, empty selection, and large gro
 });
 
 test('Inspector absolute start rounds to a legal frame for fractional curve durations at both boundaries',()=>{
-  const clip=changeClipSpeedCurve({...newClip('text-1'),duration:2.02},[{position:0,speed:1},{position:1,speed:3}],30);
+  const clip={...newClip('text-1'),duration:1.01,speedCurve:[{position:0,speed:1},{position:1,speed:3}]};
   const maximum=86400-clip.duration;
   const start=boundedFrameStart(maximum,clip.duration,30);
   near(start,86398+29/30);near(start*30,Math.round(start*30));

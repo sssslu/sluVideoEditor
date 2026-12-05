@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Clip, Project, SubtitleCue,MediaAsset,SpeedPoint,Track } from '../shared/types';
+import type { Clip, Project, SubtitleCue,MediaAsset,Track } from '../shared/types';
 import { newClip, startingProject, uid } from '../shared/project';
 import {settleOverlaps} from './timeline-model';
-import {assertSpeedCurve,clipSourceSpan,speedCurveMean,MIN_SPEED,MAX_SPEED,MAX_CURVE_SPEED} from '../shared/speed';
+import {clipSourceSpan,MIN_SPEED,MAX_SPEED,MAX_CURVE_SPEED} from '../shared/speed';
 import {reconcileTransitions} from '../shared/transition-edits';
 import {assertCaptionWords,trimCaptionWords,defaultCaptionStyle,resizeCaptionStyle,unifyTextClips} from '../shared/captions';
 import {previewProxyPath} from '../shared/media-clock';
@@ -132,11 +132,6 @@ function retimeClip(clip:Clip,rawDuration:number,fps:number):Clip {
 export function changeClipSpeed(clip:Clip,speed:number,fps:number):Clip {
   if(!Number.isFinite(speed)||speed<MIN_SPEED||speed>MAX_SPEED)throw new Error('재생 속도는 10~50000%여야 합니다.');
   return {...retimeClip(clip,clipSourceSpan(clip)/speed,fps),speed,speedCurve:undefined};
-}
-export function changeClipSpeedCurve(clip:Clip,points:SpeedPoint[]|undefined,fps:number):Clip {
-  if(!points)return changeClipSpeed(clip,clip.speed,fps);
-  assertSpeedCurve(points);
-  return {...retimeClip(clip,clipSourceSpan(clip)/speedCurveMean(points),fps),speedCurve:points.map(point=>({...point}))};
 }
 /** Clips for files dropped on a track: one after another from the drop point. A file the track
  * cannot hold (audio on a video track, anything on a text track) starts at the same point on the

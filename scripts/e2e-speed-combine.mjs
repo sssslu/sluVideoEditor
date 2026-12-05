@@ -50,7 +50,7 @@ try{
   check('reimporting a file reuses its media',p.media.length===2,p.media.map(m=>m.name));
   await dismissToasts(page);
 
-  // Single clip: 5000% in the basic tab, then the speed tab's presets.
+  // Single clip: 5000% typed, then the quick presets beside the field.
   await clip(videoClip.id).click();
   const speed=page.getByLabel('속도',{exact:true});await speed.fill('5000');await speed.press('Enter');
   await page.waitForFunction(id=>document.querySelector('.preview-gpu-stage').previewRuntime.project.clips.find(c=>c.id===id).speed===50,videoClip.id);
@@ -64,12 +64,9 @@ try{
   await page.waitForTimeout(400);
   if(await page.getByTitle('일시 정지 (Space)',{exact:true}).count())await page.getByTitle('일시 정지 (Space)',{exact:true}).click();
   check('5000% preview runs without playback-rate errors',scrubbed&&!issues.length&&!errors.length,{issues,errors});
-  await page.getByRole('button',{name:'속도',exact:true}).click();
-  check('curve editor is under a collapsed advanced section',await page.getByRole('button',{name:'고급 · 속도 커브'}).getAttribute('aria-expanded')==='false',null);
   await page.getByRole('group',{name:'속도 빠른 선택'}).getByRole('button',{name:'100%',exact:true}).click();
   await page.waitForFunction(id=>document.querySelector('.preview-gpu-stage').previewRuntime.project.clips.find(c=>c.id===id).speed===1,videoClip.id);
   p=await project();v=p.clips.find(c=>c.id===videoClip.id);check('100% preset restores 6 s',near(v.duration,6,1e-6),v);
-  await page.getByRole('button',{name:'기본',exact:true}).click();
   // A 40 s clip at 2500% (1.6 s) plays by stepping frames through seeks, silently.
   const videoEnd=await clip(videoClip.id).boundingBox();
   await drop([long],'.track-lane.lane-video',videoEnd.x+videoEnd.width);

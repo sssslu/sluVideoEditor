@@ -78,7 +78,6 @@ export type PreviewStatusEvent = {media:Pick<MediaAsset,'id'|'path'|'sourceRevis
   {status:'preparing'}|{status:'failed';message:string}
 );
 export interface StudioAPI {
-  importColorLut():Promise<ColorLut|null>;
   importMedia(paths?:string[]):Promise<MediaAsset[]>;
   getPathForFile(file:File):string;
   mediaUrl(path:string):string;
