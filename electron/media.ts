@@ -1,4 +1,3 @@
-import {RenderMotion,renderMotionMaximumScale,renderMotionRotates} from './render-motion';
 import {eqFFmpegFilters} from '../shared/audio-eq';
 import { spawn } from 'node:child_process';
 import {setMaxListeners} from 'node:events';
@@ -437,7 +436,7 @@ async function chooseEncoder(settings:ExportSettings,ctx:EngineContext,signal?:A
 
 /** Nothing animates, fades, rotates, recolours, crops or masks the picture: every frame is the opaque
  * source frame at one fixed size and position. */
-const steadyPicture=(clip:Clip)=>clip.rotation===0&&clip.opacity===1&&!clip.flipH&&!clip.flipV&&clip.fadeIn===0&&clip.fadeOut===0&&!clip.keyframes.length&&clip.preset==='none'&&clip.brightness===0&&clip.contrast===1&&clip.saturation===1&&clip.blur===0&&!hasColorGrade(clip.colorGrade)&&!Object.values(clipCrop(clip)).some(value=>value!==0)&&!clip.chromaKey?.enabled&&!(clip.mask&&clip.mask.type!=='none')&&!clip.motionBinding;
+const steadyPicture=(clip:Clip)=>clip.rotation===0&&clip.opacity===1&&!clip.flipH&&!clip.flipV&&clip.fadeIn===0&&clip.fadeOut===0&&!clip.keyframes.length&&clip.preset==='none'&&clip.brightness===0&&clip.contrast===1&&clip.saturation===1&&clip.blur===0&&!hasColorGrade(clip.colorGrade)&&!Object.values(clipCrop(clip)).some(value=>value!==0)&&!clip.chromaKey?.enabled&&!(clip.mask&&clip.mask.type!=='none');
 /** A steady picture that is also neither zoomed nor moved: the source frame fitted to the canvas. */
 const untouchedPicture=(clip:Clip)=>clip.scale===1&&clip.x===0&&clip.y===0&&steadyPicture(clip);
 // Converting an alpha-bearing clip directly to YUV would lose transparency.
@@ -542,7 +541,7 @@ export async function renderProjectDirect(project:Project,settings:ExportSetting
   if(window?.transitionPlan?.project!==project)validateProject(project,settings);if(signal?.aborted)throw new CancelledError();
   if(!window&&(project.clips.some(clip=>clip.speedCurve||clip.captionStyle)||project.transitions?.length))return renderProject(project,settings,ctx,onProgress,signal);
   const sources=!window?await prepareRenderSources(project,settings,ctx,signal,onProgress):undefined;if(sources)project=sources.project;
-  if(!window)await assertOutputNotSource(settings.outputPath!,[...project.media.map(media=>media.path),...(project.motionPaths||[]).map(a=>a.path)]);
+  if(!window)await assertOutputNotSource(settings.outputPath!,project.media.map(media=>media.path));
   const output=path.resolve(settings.outputPath!);const duration=window?.duration??projectDuration(project),windowStart=window?.start??0,windowEnd=windowStart+duration,width=settings.width,height=settings.height,fps=settings.fps,windowFrame=Math.round(windowStart*settings.fps);
   const format=window?'mp4':settings.format;
   const baseDirectory=path.resolve(ctx.workDir||ctx.cacheDir);await fs.mkdir(baseDirectory,{recursive:true});
@@ -660,20 +659,19 @@ export async function renderProjectDirect(project:Project,settings:ExportSetting
           layerInput=`masked${i}`;chain.length=0;
         }
         if(c.flipH)chain.push('hflip');if(c.flipV)chain.push('vflip');
-        const trackingScale=renderMotionMaximumScale(c),movingScale=(trackingScale!==undefined&&trackingScale!==1)||c.scale!==1||c.keyframes.some(k=>k.scale!==1),movingRotation=renderMotionRotates(c)||c.rotation!==0||c.keyframes.some(k=>k.rotation!==0);
+        const movingScale=c.scale!==1||c.keyframes.some(k=>k.scale!==1),movingRotation=c.rotation!==0||c.keyframes.some(k=>k.rotation!==0);
         if(movingScale||movingRotation)chain.push(...alphaPremultiply);
-        if(movingScale){const scale=keyframeExpression(c,'scale',localClock),maximum=trackingScale??Math.max(c.scale,...c.keyframes.map(k=>k.scale)),unit=c.motionBinding?1:2,fixedWidth=Math.max(unit,Math.ceil(width*maximum/unit)*unit),fixedHeight=Math.max(unit,Math.ceil(height*maximum/unit)*unit),round=c.motionBinding?'round':'trunc';chain.push(`scale=w='max(${unit},${round}(${width}*(${scale})/${unit})*${unit})':h='max(${unit},${round}(${height}*(${scale})/${unit})*${unit})':eval=frame:flags=bilinear`,`pad=${fixedWidth}:${fixedHeight}:(ow-iw)/2:(oh-ih)/2:color=0x00000000:eval=frame`,'setsar=1');}
+        if(movingScale){const scale=keyframeExpression(c,'scale',localClock),maximum=Math.max(c.scale,...c.keyframes.map(k=>k.scale)),unit=2,fixedWidth=Math.max(unit,Math.ceil(width*maximum/unit)*unit),fixedHeight=Math.max(unit,Math.ceil(height*maximum/unit)*unit),round='trunc';chain.push(`scale=w='max(${unit},${round}(${width}*(${scale})/${unit})*${unit})':h='max(${unit},${round}(${height}*(${scale})/${unit})*${unit})':eval=frame:flags=bilinear`,`pad=${fixedWidth}:${fixedHeight}:(ow-iw)/2:(oh-ih)/2:color=0x00000000:eval=frame`,'setsar=1');}
         if(movingRotation){
           // rotate's output dimensions are evaluated at initialization. A
           // buffer sized from the first frame clips later scale keyframes.
           // Keep a fixed buffer large enough for all visible rotated content.
-          const maximumScale=trackingScale??Math.max(c.scale,...c.keyframes.map(k=>k.scale));
+          const maximumScale=Math.max(c.scale,...c.keyframes.map(k=>k.scale));
           const diagonal=Math.hypot(width,height)*maximumScale;
           const maxX=Math.max(Math.abs(c.x),...c.keyframes.map(k=>Math.abs(k.x)))*width/project.width;
           const maxY=Math.max(Math.abs(c.y),...c.keyframes.map(k=>Math.abs(k.y)))*height/project.height;
-          const rotatedWidth=Math.ceil((trackingScale!==undefined?diagonal:Math.min(diagonal,width+2*maxX))/2)*2;
-          const rotatedHeight=Math.ceil((trackingScale!==undefined?diagonal:Math.min(diagonal,height+2*maxY))/2)*2;
-          if(trackingScale!==undefined&&rotatedWidth*rotatedHeight>64_000_000)throw new Error('추적 확대·회전 결과가 너무 큽니다. 확대율을 줄이거나 출력 해상도를 낮춰 주세요.');
+          const rotatedWidth=Math.ceil(Math.min(diagonal,width+2*maxX)/2)*2;
+          const rotatedHeight=Math.ceil(Math.min(diagonal,height+2*maxY)/2)*2;
           // fillcolor=none makes rotate skip clearing its output, so every pixel outside the rotated
           // source kept whatever the pooled buffer held (earlier frames at other angles): a frame
           // depended on what its render window had drawn before it, and a rotating layer left trails.
@@ -819,9 +817,8 @@ async function checkExportSpace(output:string,project:Project,settings:ExportSet
 export async function renderProject(project:Project,settings:ExportSettings,ctx:EngineContext,onProgress?:ProgressCallback,signal?:AbortSignal):Promise<string>{
   if(signal?.aborted)throw new CancelledError();
   const sources=await prepareRenderSources(project,settings,ctx,signal,onProgress);project=sources.project;
-  await assertOutputNotSource(settings.outputPath!,[...project.media.map(media=>media.path),...(project.motionPaths||[]).map(a=>a.path)]);
-  const transitionPlan=compileTransitions(project),output=path.resolve(settings.outputPath!),duration=projectDuration(project),windows=planRenderWindows(project,settings,project.clips.some(c=>c.motionBinding)?Math.min(ctx.maxWindowSeconds??6,6):ctx.maxWindowSeconds,transitionPlan);
-  const motion=new RenderMotion(project,signal);if(settings.format!=='wav')await motion.prepare();
+  await assertOutputNotSource(settings.outputPath!,project.media.map(media=>media.path));
+  const transitionPlan=compileTransitions(project),output=path.resolve(settings.outputPath!),duration=projectDuration(project),windows=planRenderWindows(project,settings,ctx.maxWindowSeconds,transitionPlan);
   await fs.mkdir(ctx.cacheDir,{recursive:true});await checkExportSpace(output,project,settings,ctx);
   const temporary=path.join(path.dirname(output),`.${path.basename(output)}.${randomUUID()}.partial.${settings.format}`);
   const encoder=settings.intermediate?'ffv1':await chooseEncoder(settings,ctx,signal),totalSamples=Math.round(duration*AUDIO_RATE);
@@ -846,7 +843,7 @@ export async function renderProject(project:Project,settings:ExportSettings,ctx:
     // Percent-only updates keep the last stage text (they used to replace it with a generic "처리 중").
     const progress:ProgressCallback=(value,message)=>{lastProgress=Math.max(lastProgress,Math.min(.995,value));if(message)stage=message;onProgress?.(lastProgress,[retryNote,stage].filter(Boolean).join(' · ')||undefined);};
     try{
-      if(settings.format!=='wav'&&project.clips.some(clip=>clip.text!==undefined&&(clip.captionStyle||clip.motionBinding)&&visualTrackEnabled(project,project.tracks.find(track=>track.id===clip.trackId))))captionRaster=await (ctx.captionRasterFactory||(await import('./caption-raster')).createCaptionRaster)(project,settings,control.signal,ctx.diagnostics);
+      if(settings.format!=='wav'&&project.clips.some(clip=>clip.text!==undefined&&clip.captionStyle&&visualTrackEnabled(project,project.tracks.find(track=>track.id===clip.trackId))))captionRaster=await (ctx.captionRasterFactory||(await import('./caption-raster')).createCaptionRaster)(project,settings,control.signal,ctx.diagnostics);
       const args:string[]=['-threads','2'];
       if(directCuda){
         usedCuda=true;ctx.diagnostics?.({event:'gpu-processing',backend:'cuda-direct',operations:['decode','scale','encode'],clipId:directCuda.clip.id});
@@ -874,8 +871,7 @@ export async function renderProject(project:Project,settings:ExportSettings,ctx:
         const window=windows[index];ctx.diagnostics?.({event:'window-start',index,...window});progress(window.start/duration,`합성 ${index+1}/${windows.length} · ${window.visualInputs}개 영상 소스`);
         const frameBytes=settings.width*settings.height*rawVideoBytes(settings);
         const received=video?.expectProducer(frameBytes*window.frames,frameBytes).then(padded=>{if(padded)ctx.diagnostics?.({event:'window-padded',index,frames:padded,of:window.frames});});if(received)void received.catch(fail);
-        const motionProject=video?await motion.window(Math.round(window.start*settings.fps),window.frames,settings.fps):project;
-        const compose=video?renderProjectDirect(motionProject,settings,{...ctx,gpuProcessing,diagnostics:event=>{if(event.event==='gpu-processing')usedCuda=true;ctx.diagnostics?.({...event,role:'window',index});}},undefined,control.signal,{...window,destination:video.producerUrl,transitionPlan:{...transitionPlan,project:motionProject},captionRaster}):Promise.resolve();
+        const compose=video?renderProjectDirect(project,settings,{...ctx,gpuProcessing,diagnostics:event=>{if(event.event==='gpu-processing')usedCuda=true;ctx.diagnostics?.({...event,role:'window',index});}},undefined,control.signal,{...window,destination:video.producerUrl,transitionPlan,captionRaster}):Promise.resolve();
         void compose.catch(faulted('window'));
         await Promise.all([compose,received]);ctx.diagnostics?.({event:'window-end',index,videoBytes:video?.totalBytes||0,audioBytes:audio?.totalBytes||0});
         const disk=await fs.statfs(path.dirname(output));if(disk.bavail*disk.bsize<16*1024*1024)throw new Error('내보내기 중 저장 공간이 부족해 작업을 중단했습니다.');
@@ -901,6 +897,6 @@ export async function renderProject(project:Project,settings:ExportSettings,ctx:
       ctx.diagnostics?.({event:'encoder-fallback',encoder,reason:error instanceof Error?error.message:String(error)});
       retryNote=`GPU 인코더(${encoder}) 실패 → CPU 인코더로 처음부터 다시 내보내는 중`;retryDone='GPU 인코더가 실패해 CPU 인코더로 다시 내보냈습니다.';onProgress?.(0,retryNote);await attempt(settings.codec==='av1'?'libsvtav1':settings.codec==='hevc'?'libx265':'libx264',false);
     }
-    if(signal?.aborted)throw new CancelledError();const stat=await fs.stat(temporary);if(stat.size<32)throw new Error('내보낸 파일이 비어 있습니다.');await sources.verify();if(settings.format!=='wav')await motion.verify();await replaceWithRetry(temporary,output);onProgress?.(1,retryDone?`내보내기가 완료되었습니다. ${retryDone}`:'내보내기가 완료되었습니다.');return output;
+    if(signal?.aborted)throw new CancelledError();const stat=await fs.stat(temporary);if(stat.size<32)throw new Error('내보낸 파일이 비어 있습니다.');await sources.verify();await replaceWithRetry(temporary,output);onProgress?.(1,retryDone?`내보내기가 완료되었습니다. ${retryDone}`:'내보내기가 완료되었습니다.');return output;
   }finally{await fs.rm(temporary,{force:true}).catch(()=>{});}
 }

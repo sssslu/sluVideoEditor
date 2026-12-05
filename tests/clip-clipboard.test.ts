@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import {newProject,newClip} from '../shared/project';
 import type {MediaAsset,Track} from '../shared/types';
 import {assertProject} from '../shared/validation';
-import {attachMotion,bindingTime,reconcileMotion} from '../shared/motion';
-import type {MotionAnalysis,MotionSample} from '../shared/tracking';
 import {parseCube} from '../shared/color';
 import {captureClipClipboard,pasteClipClipboard} from '../src/clip-clipboard';
 import {pruneEmptiedTracks} from '../src/timeline-model';
@@ -59,50 +57,17 @@ test('track, clip and timeline limits fail atomically, including overlap-created
   assert.throws(()=>pasteClipClipboard(many,clipboard,0),/클립 수/);assert.throws(()=>pasteClipClipboard(project,clipboard,86399),/타임라인/);
 });
 
-const sample:MotionSample={time:0,box:{x:.2,y:.3,width:.2,height:.2},score:.8,status:'tracked',anchor:false};
-const analysis:MotionAnalysis={version:1,id:'motion',mediaId:media.id,path:'C:\\motion.slutrack',sourceRevision:media.sourceRevision!,sourceWidth:200,sourceHeight:100,analysisWidth:200,analysisHeight:100,start:0,end:12,firstFrameTime:0,frames:360,anchors:[{time:0,box:sample.box}],backend:'cpu'};
-function trackedScene(){const project=scene();project.clips=[{...newClip('video-1',media),id:'source-clip'},{...newClip('text-1'),id:'follower',duration:12}];return attachMotion(project,'source-clip',['follower'],analysis,sample,0,false);}
-
-test('cut and paste remaps a tracked source and follower after their original clips and path were pruned',()=>{
-  const project=trackedScene(),clipboard=captureClipClipboard(project,['source-clip','follower'],true)!;
-  const cut=reconcileMotion(project,pruneEmptiedTracks(project,{...project,clips:[]}));assert.equal(cut.motionPaths,undefined);
-  const pasted=pasteClipClipboard(cut,clipboard,20)!,source=pasted.project.clips.find(clip=>clip.mediaId===media.id)!,follower=pasted.project.clips.find(clip=>clip.text!==undefined)!;
-  assert.equal(follower.motionBinding!.sourceClipId,source.id);assert.equal(bindingTime(pasted.project,follower.motionBinding!,analysis,22),2);
-  assert.equal(pasted.project.motionPaths?.length,1);assertProject(pasted.project);
-  assert.equal(clipboard.clips[1].motionBinding!.sourceClipId,'source-clip');
-});
-
-test('clipboard freezes internal copied motion geometry but unselected external sources stay live',()=>{
-  const project=trackedScene(),both=captureClipClipboard(project,['source-clip','follower'])!,followerOnly=captureClipClipboard(project,['follower'])!;
-  const changed={...project,clips:project.clips.map(clip=>clip.id==='source-clip'?{...clip,x:150}:clip)};
-  const paired=pasteClipClipboard(changed,both,20)!,copiedSource=paired.project.clips.find(clip=>paired.selected.includes(clip.id)&&clip.mediaId===media.id)!;
-  assert.equal(copiedSource.x,0);
-  assert.equal(paired.project.clips.find(clip=>paired.selected.includes(clip.id)&&clip.motionBinding)!.motionBinding!.source.x,0);
-  const external=pasteClipClipboard(changed,followerOnly,20)!;
-  assert.equal(external.project.clips.at(-1)!.motionBinding!.sourceClipId,'source-clip');assert.equal(external.project.clips.at(-1)!.motionBinding!.source.x,150);
-});
-
-test('paste rejects excess motion analyses and aggregate source references before changing the live project',()=>{
-  const original=trackedScene(),clipboard=captureClipClipboard(original,['follower'])!;
-  const paths=Array.from({length:1000},(_,i)=>({...analysis,id:`analysis-${i}`}));
-  const full={...original,motionPaths:paths,clips:[original.clips[0],...paths.map((path,i)=>({...original.clips[1],id:`follower-${i}`,motionBinding:{...original.clips[1].motionBinding!,analysisId:path.id}}))]};
-  assertProject(full);assert.throws(()=>pasteClipClipboard(full,clipboard,20),/1,000개/);assert.equal(full.motionPaths.length,1000);assert.equal(full.clips.length,1001);
-  const binding={...original.clips[1].motionBinding!,sourceClipId:undefined,segments:Array.from({length:9999},()=>({source:original.clips[1].motionBinding!.source}))};
-  const many={...original,clips:[original.clips[0],...Array.from({length:5},(_,i)=>({...original.clips[1],id:`many-${i}`,motionBinding:binding}))]};
-  assertProject(many);const large=captureClipClipboard(many,['many-0'])!;
-  assert.throws(()=>pasteClipClipboard(many,large,20),/50,000개/);assert.equal(many.clips.length,6);
-});
-
-test('copy and paste retain compound-internal LUTs, motion analyses and untouched internal IDs',()=>{
-  const inner=trackedScene(),lut={...parseCube('LUT_3D_SIZE 2\n'+Array.from({length:8},(_,i)=>`${i%2} ${Math.floor(i/2)%2} ${Math.floor(i/4)%2}`).join('\n')),id:'inner-lut'};
+test('copy and paste retain compound-internal LUTs and untouched internal IDs',()=>{
+  const inner=scene(),lut={...parseCube('LUT_3D_SIZE 2\n'+Array.from({length:8},(_,i)=>`${i%2} ${Math.floor(i/2)%2} ${Math.floor(i/4)%2}`).join('\n')),id:'inner-lut'};
+  inner.clips=[{...newClip('video-1',media),id:'source-clip'},{...newClip('text-1'),id:'caption',duration:12}];
   inner.clips[0].colorGrade={enabled:true,intensity:1,lutId:lut.id};inner.colorLuts=[lut];
   const derived={...media,id:'derived',path:'C:\\derived.mp4'};
   const project={...inner,media:[media,derived],clips:[{...newClip('video-1',derived),id:'compound',compound:{derivedMediaId:derived.id,start:0,clips:inner.clips,tracks:inner.tracks}}]};assertProject(project);
   const clipboard=captureClipClipboard(project,['compound'])!;
-  assert.equal(clipboard.colorLuts.length,1);assert.equal(clipboard.motionPaths.length,1);
-  const pasted=pasteClipClipboard({...project,clips:[],colorLuts:undefined,motionPaths:undefined},clipboard,20)!;
+  assert.equal(clipboard.colorLuts.length,1);
+  const pasted=pasteClipClipboard({...project,clips:[],colorLuts:undefined},clipboard,20)!;
   assertProject(pasted.project);assert.deepEqual(pasted.project.clips[0].compound,project.clips[0].compound);
-  assert.equal(pasted.project.colorLuts?.[0].id,lut.id);assert.equal(pasted.project.motionPaths?.[0].id,analysis.id);
+  assert.equal(pasted.project.colorLuts?.[0].id,lut.id);
 });
 
 test('transition copies keep selected pairs and convert their duration when project fps changes',()=>{

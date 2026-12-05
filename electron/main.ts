@@ -1,4 +1,3 @@
-import {TrackingStillService} from './tracking-source';
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell, Menu, nativeTheme } from 'electron';
 import { promises as fs, existsSync, createReadStream } from 'node:fs';
 import path from 'node:path';
@@ -14,22 +13,11 @@ import { installSpeechEngine,speechCudaReady,recognizeAudioFile } from './speech
 import { speechAudioProject,refineWordTimes } from '../shared/caption-timing';
 import { speechEnvelope } from './speech-envelope';
 import { projectDuration as timelineDuration } from '../shared/project';
-import {stabilizeMedia} from './stabilization';
 import {exportLog} from './export-log';
 import {audioProfile} from './audio-profile';
 import {reverseMedia,type ReverseOptions} from './reverse';
-import {trackMedia} from './tracking';
-import {TrackingProcess} from './tracking-process';
-import {removePersonBackground} from './matting';
-import {MattingProcess} from './matting-process';
-import {enhanceMedia,validateEnhancementOptions} from './enhancement';
-import {EnhancementProcess} from './enhancement-process';
-import {checkEnhancementHardware,requireEnhancementHardware} from './enhancement-hardware';
-import {enhancementInstallState,installEnhancementRuntime,verifyEnhancementRuntime} from './enhancement-install';
 import {previewProxyPath} from '../shared/media-clock';
-import type {EnhancementOptions,EnhancementRequest,PersonCutoutOptions,PreviewStatusEvent} from '../shared/types';
-import {TrackingRegistry} from './tracking-registry';
-import type {TrackingOptions} from '../shared/tracking';
+import type {PreviewStatusEvent} from '../shared/types';
 import {probeVideoRange} from './video-range';
 import {readSourceRevision,requireSourceRevision} from './source-revision';
 import {measureSelectionLoudness} from './loudness';
@@ -38,9 +26,9 @@ import {changedProjectSources,refreshProjectSources} from './project-sources';
 import {AudioPreviewCache} from './audio-preview';
 import {freezeFrame} from './freeze-frame';
 import {combinationProject,planCombination,MAX_COMBINED_CLIPS} from '../shared/combine';
-import type {StabilizationOptions} from '../shared/types';
 import {atomicWrite,saveRecovery,listRecoveries,loadRecovery,readProject,ProjectSaveQueue} from './project-store';
-import {saveProjectWithAssets,resolveProjectAssets,relocateProjectSources,reconnectTrackingFile} from './project-assets';
+import {dropRemovedFeatures} from '../shared/legacy';
+import {saveProjectWithAssets,resolveProjectAssets,relocateProjectSources} from './project-assets';
 import { assertProject, assertMedia } from '../shared/validation';
 import { localFilePath, pathKey, insideDirectory, parseByteRange,assertOutputNotSource } from './file-policy';
 import type { Project, MediaAsset, JobEvent, JobType, ExportSettings, SubtitleCue, SystemInfo, SpeechOptions,SpeechModelId } from '../shared/types';
@@ -60,17 +48,10 @@ if(backgroundTest)app.on('web-contents-created',(_event,contents)=>contents.setA
 const docsRoot=app.isPackaged?path.join(process.resourcesPath,'docs'):path.resolve(__dirname,'../docs');
 const cacheDir=path.join(app.getPath('userData'),'cache');
 const modelDir=path.join(app.getPath('userData'),'models');
-const enhancementResources=app.isPackaged?path.join(resourceRoot,'enhancement'):path.resolve(__dirname,'../native/enhancement');
-const enhancementInstallation={runtimeBase:path.join(app.getPath('userData'),'enhancement-runtime'),manifestPath:path.join(enhancementResources,'backend-manifest.json')};
-const enhancementPreviewRoot=path.join(cacheDir,'enhancement-previews');
-const enhancementPreviews=new Map<string,{media:MediaAsset;directory:string}>();
-const enhancementPreviewDiscards=new Map<string,Promise<void>>();
 const engine:EngineContext={ffmpeg:path.join(resourceRoot,'bin','ffmpeg.exe'),ffprobe:path.join(resourceRoot,'bin','ffprobe.exe'),cacheDir};
-const trackingStills=new TrackingStillService(engine);
 const audioPreviews=new AudioPreviewCache(engine),mp3PreviewFiles=new Set<string>();
 const services:ServiceContext={ffmpeg:engine.ffmpeg,ffprobe:engine.ffprobe,modelDir,cacheDir,whisper:path.join(resourceRoot,'bin','whisper-cpu','Release','whisper-cli.exe')};
 const allowedFiles=new Set<string>();
-const trackingFiles=new TrackingRegistry();
 const mediaExtensions=new Set(['.mp4','.mov','.mkv','.webm','.avi','.m4v','.mts','.m2ts','.ts','.mpeg','.mpg','.wmv','.mp3','.wav','.aac','.m4a','.flac','.ogg','.opus','.aiff','.wma','.png','.jpg','.jpeg','.webp','.bmp','.gif','.tiff','.tif','.avif']);
 let win:BrowserWindow|null=null;
 let systemPromise:Promise<SystemInfo>|undefined;
@@ -134,7 +115,7 @@ function register(m:MediaAsset){allow(m.path);allow(m.thumbnail);allow(m.proxyPa
 function checkMedia(m:MediaAsset){assertMedia(m);if(!localFilePath(m.path)||!allowedFiles.has(key(m.path)))throw new Error('먼저 미디어 파일을 가져오세요.');}
 /** FFV1 is an editing intermediate, not a Chromium playback codec. Publish a
  * processed clip only after its required representation is ready, so applying
- * reverse/stabilization never briefly installs an undecodable source. */
+ * reverse never briefly installs an undecodable source. */
 async function playableDerived(media:MediaAsset,signal:AbortSignal,progress:ProgressCallback,create:(ctx:EngineContext&{derivedDir:string},progress:ProgressCallback)=>Promise<MediaAsset>):Promise<MediaAsset>{
   const revision=await requireSourceRevision(media.path,media.sourceRevision),derivedDir=path.join(app.getPath('userData'),'media-derived');let result:MediaAsset|undefined,complete=false;
   try{
@@ -143,79 +124,23 @@ async function playableDerived(media:MediaAsset,signal:AbortSignal,progress:Prog
     if(signal.aborted)throw new CancelledError();await requireSourceRevision(media.path,revision);await requireSourceRevision(result.path,result.sourceRevision);
     register(result);queueAnalysis(result);complete=true;return result;
   }finally{
-    if(!complete&&result&&insideDirectory(path.resolve(result.path),path.resolve(derivedDir))&&/-(?:stabilized|reverse)-[a-f0-9-]{36}\.(?:mov|wav)$/i.test(path.basename(result.path)))await fs.unlink(result.path).catch(()=>{});
+    if(!complete&&result&&insideDirectory(path.resolve(result.path),path.resolve(derivedDir))&&/-reverse-[a-f0-9-]{36}\.(?:mov|wav)$/i.test(path.basename(result.path)))await fs.unlink(result.path).catch(()=>{});
   }
 }
 function emit(e:JobEvent){if(win&&!win.isDestroyed()&&!win.webContents.isDestroyed()){try{win.webContents.send('job:progress',e);}catch{/* The renderer may close between the two checks. */}}}
-function startJob(type:JobType,task:(signal:AbortSignal,progress:(p:number,message?:string)=>void)=>Promise<Partial<JobEvent>>,metadata:Pick<JobEvent,'preview'>={}):string{
+function startJob(type:JobType,task:(signal:AbortSignal,progress:(p:number,message?:string)=>void)=>Promise<Partial<JobEvent>>):string{
   if(jobs.size>=4)throw new Error('최대 4개 작업까지 동시에 실행할 수 있습니다. 진행 중인 작업을 기다려 주세요.');
   if(type==='export'&&[...jobs.values()].some(j=>j.type==='export'))throw new Error('내보내기가 진행 중입니다. 완료 후 다시 시도하세요.');
   if(type==='model'&&[...jobs.values()].some(j=>j.type==='model'))throw new Error('음성 모델을 설치 중입니다.');
   if(type==='loudness'&&[...jobs.values()].some(j=>j.type==='loudness'))throw new Error('음량 분석이 진행 중입니다. 완료하거나 취소한 뒤 다시 실행하세요.');
-  if((type==='enhance'||type==='enhancement-install')&&[...jobs.values()].some(j=>j.type==='enhance'||j.type==='enhancement-install'))throw new Error('AI 화질 향상 작업이 진행 중입니다. 완료하거나 취소한 뒤 다시 시도하세요.');
   const id=randomUUID(),controller=new AbortController();let finish!:()=>void;const done=new Promise<void>(resolve=>{finish=resolve;});jobs.set(id,{controller,type,done});
   setTimeout(async()=>{
-    const progress=(p:number,message='처리 중')=>emit({id,type,status:'running',progress:Number.isFinite(p)?Math.max(0,Math.min(1,p)):0,message,...metadata});
-    try{if(controller.signal.aborted)throw new CancelledError();progress(0,'작업 준비 중');const result=await task(controller.signal,progress);emit({id,type,status:'complete',progress:1,message:'완료',...result,...metadata});}
-    catch(e){emit({id,type,status:controller.signal.aborted?'cancelled':'error',progress:0,message:controller.signal.aborted?'작업을 취소했습니다.':(e instanceof Error?e.message:String(e)),...metadata});}
+    const progress=(p:number,message='처리 중')=>emit({id,type,status:'running',progress:Number.isFinite(p)?Math.max(0,Math.min(1,p)):0,message});
+    try{if(controller.signal.aborted)throw new CancelledError();progress(0,'작업 준비 중');const result=await task(controller.signal,progress);emit({id,type,status:'complete',progress:1,message:'완료',...result});}
+    catch(e){emit({id,type,status:controller.signal.aborted?'cancelled':'error',progress:0,message:controller.signal.aborted?'작업을 취소했습니다.':(e instanceof Error?e.message:String(e))});}
     finally{jobs.delete(id);finish();}
   },80);
   return id;
-}
-async function removeEnhancementDirectory(directory:string,root:string){
-  const stat=await fs.lstat(directory).catch(()=>undefined);
-  if(!stat||!stat.isDirectory()||stat.isSymbolicLink())return;
-  const [canonical,parent]=await Promise.all([fs.realpath(directory),fs.realpath(root)]);
-  if(insideDirectory(canonical,parent))await fs.rm(canonical,{recursive:true,force:true,maxRetries:5,retryDelay:100});
-}
-async function discardEnhancementPreview(id:string){
-  const pending=enhancementPreviewDiscards.get(id);
-  if(pending)return pending;
-  const record=enhancementPreviews.get(id);
-  if(!record)return;
-  for(const file of [record.media.path,record.media.proxyPath,record.media.thumbnail])if(file)allowedFiles.delete(key(file));
-  const cleanup=removeEnhancementDirectory(record.directory,enhancementPreviewRoot).then(()=>{enhancementPreviews.delete(id);});
-  enhancementPreviewDiscards.set(id,cleanup);
-  try{await cleanup;}finally{enhancementPreviewDiscards.delete(id);}
-}
-async function prepareEnhancedMedia(media:MediaAsset,options:EnhancementOptions,signal:AbortSignal,progress:ProgressCallback):Promise<MediaAsset>{
-  const revision=await requireSourceRevision(media.path,media.sourceRevision);
-  progress(0,'AI 엔진 확인 중');
-  const runtime=await verifyEnhancementRuntime(enhancementInstallation,signal).catch(error=>{
-    if((error as NodeJS.ErrnoException).code==='ENOENT')throw new Error('AI 엔진을 먼저 설치하세요.');
-    throw error;
-  });
-  const cacheRoot=options.preview?enhancementPreviewRoot:path.join(cacheDir,'enhancement-proxies');
-  await fs.mkdir(cacheRoot,{recursive:true});
-  const directory=await fs.mkdtemp(path.join(cacheRoot,'job-'));
-  const derivedDir=options.preview?directory:path.join(app.getPath('userData'),'media-derived');
-  let result:MediaAsset|undefined,complete=false;
-  try{
-    result=await enhanceMedia(media,options,{
-      ...engine,cacheDir:directory,derivedDir,
-      createEnhancement:async(config,signal,progress)=>{
-        const hardware=await requireEnhancementHardware(config);
-        signal?.throwIfAborted();
-        return EnhancementProcess.create({
-          ...config,...runtime,signal,progress,cudaDevice:hardware.gpuUuid,
-          workerPath:path.join(enhancementResources,'seedvr_worker.py'),
-        });
-      },
-    },(p,m)=>progress(p*.95,m),signal);
-    result=await createProxy(result,{...engine,cacheDir:directory},p=>progress(.95+.05*p,'결과 미리보기 준비 중'),signal);
-    if(signal.aborted)throw new CancelledError();
-    await requireSourceRevision(media.path,revision);await requireSourceRevision(result.path,result.sourceRevision);
-    if(signal.aborted)throw new CancelledError();
-    register(result);
-    if(options.preview)enhancementPreviews.set(result.id,{media:result,directory});
-    else queueAnalysis(result);
-    complete=true;return result;
-  }finally{
-    if(!complete){
-      if(result&&!options.preview&&insideDirectory(result.path,derivedDir)&&/^enhanced-[a-f0-9-]{36}\.mov$/i.test(path.basename(result.path)))await fs.unlink(result.path).catch(()=>{});
-      await removeEnhancementDirectory(directory,cacheRoot).catch(()=>{});
-    }
-  }
 }
 function flushAutosave():Promise<void>{
   if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=undefined;}
@@ -232,7 +157,7 @@ function flushAutosave():Promise<void>{
   return autoSaveQueue;
 }
 function queueAutosave(project:Project):Promise<void>{
-  assertProject(project);for(const media of project.media)checkMedia(media);trackingFiles.approveProject(project);
+  assertProject(project);for(const media of project.media)checkMedia(media);
   // IPC already deserialized an independent snapshot. Retain it immediately for
   // close/project-switch recovery without cloning the whole project every drag.
   const revision=++autoSaveRevision;latestAutoSaves.set(project.id,{revision,project});
@@ -249,7 +174,7 @@ async function prepareProject(project:Project,pathsApproved=false){
     if(m.proxyPath&&(!insideDirectory(m.proxyPath,cacheDir)||!existsSync(m.proxyPath)))delete m.proxyPath;
     register(m);
   }
-  trackingFiles.approveProject(project,pathsApproved);return pathsApproved?refreshChangedProject(project,await changedProjectSources(project)):project;
+  return pathsApproved?refreshChangedProject(project,await changedProjectSources(project)):project;
 }
 async function prepareRecoveredProject(project:Project):Promise<Project>{
   const prepared=await prepareProject(project,true);
@@ -264,8 +189,8 @@ async function refreshChangedProject(project:Project,changed:ReadonlySet<string>
     startJob('range',async(signal,progress)=>{try{const result=await refreshProjectSources(project,changed,engine,progress,signal);resolve(result);return {message:'프로젝트 원본 확인 완료'};}catch(error){reject(error);throw error;}});
   });
   for(const media of result.project.media)register(media);
-  const message=`원본 미디어 ${result.changedSources}개 정보를 다시 확인했습니다.${result.detachedTransitions?` 실제 영상 구간이 부족한 전환 ${result.detachedTransitions}개를 해제했습니다.`:''}${result.detachedEnhancements?` 원본 구간이 바뀐 화질 향상 ${result.detachedEnhancements}개의 원본 복원 연결을 해제했습니다. 향상된 영상은 유지됩니다.`:''} 저장된 프로젝트 파일은 변경하지 않았습니다.`;
-  if((result.changedSources||result.detachedTransitions||result.detachedEnhancements)&&win&&!win.isDestroyed()&&!win.webContents.isDestroyed())win.webContents.send('project:warning',message);
+  const message=`원본 미디어 ${result.changedSources}개 정보를 다시 확인했습니다.${result.detachedTransitions?` 실제 영상 구간이 부족한 전환 ${result.detachedTransitions}개를 해제했습니다.`:''} 저장된 프로젝트 파일은 변경하지 않았습니다.`;
+  if((result.changedSources||result.detachedTransitions)&&win&&!win.isDestroyed()&&!win.webContents.isDestroyed())win.webContents.send('project:warning',message);
   return result.project;
 }
 function handler(name:string,fn:(...args:any[])=>unknown){ipcMain.handle(name,(event,...args)=>{
@@ -287,32 +212,13 @@ async function getSystemInfo():Promise<SystemInfo>{
 async function chooseSave(defaultPath:string,extensions:string[]){if(!win)return null;const r=await dialog.showSaveDialog(win,{defaultPath,filters:[{name:extensions.join(', ').toUpperCase(),extensions}],properties:['createDirectory','showOverwriteConfirmation']});return r.canceled?null:r.filePath||null;}
 function setupIPC(){
   handler('system:info',getSystemInfo);
-  handler('enhancement:info',async(request:EnhancementRequest={width:640,height:360,scale:2})=>{
-    const [state,hardware]=await Promise.all([enhancementInstallState(enhancementInstallation),checkEnhancementHardware(request)]);
-    return {installed:state.installed,downloadBytes:state.downloadBytes,model:state.model,...hardware};
-  });
-  handler('enhancement:install',async()=>({jobId:startJob('enhancement-install',async(signal,progress)=>{
-    await requireEnhancementHardware({width:1,height:1,scale:2});
-    signal.throwIfAborted();
-    await installEnhancementRuntime(enhancementInstallation,progress,signal);return {message:'화질 향상 엔진 설치 완료'};
-  })}));
-  handler('media:enhance',async(media:MediaAsset,options:EnhancementOptions)=>{
-    checkMedia(media);validateEnhancementOptions(options);
-    const snapshot={...options};
-    await requireEnhancementHardware({width:media.width,height:media.height,scale:snapshot.scale});
-    return {jobId:startJob('enhance',async(signal,progress)=>{
-      const result=await prepareEnhancedMedia(media,snapshot,signal,progress);
-      return {media:result,path:result.path,message:snapshot.preview?'비교 준비 완료':'AI 화질 향상 완료'};
-    },{preview:!!snapshot.preview})};
-  });
-  handler('enhancement:discard-preview',async(id:string)=>{if(typeof id!=='string')throw new Error('잘못된 미리보기 요청입니다.');await discardEnhancementPreview(id);});
   handler('color:import-lut',async()=>{
     const result=await dialog.showOpenDialog(win!,{title:'3D LUT 가져오기',properties:['openFile'],filters:[{name:'3D LUT',extensions:['cube']}]});if(result.canceled)return null;
     const file=result.filePaths[0];if(!localFilePath(file)||path.extname(file).toLowerCase()!=='.cube')throw new Error('로컬 .cube 파일을 선택하세요.');
     const handle=await fs.open(file,'r');try{const info=await handle.stat();if(!info.isFile()||info.size>MAX_LUT_BYTES)throw new Error('LUT 파일은 16MiB 이하여야 합니다.');const buffer=Buffer.alloc(info.size+1);let offset=0;while(offset<buffer.length){const {bytesRead}=await handle.read(buffer,offset,buffer.length-offset,offset);if(!bytesRead)break;offset+=bytesRead;}if(offset!==info.size)throw new Error('LUT 파일을 읽는 중 크기가 바뀌었습니다.');const lut=parseCube(new TextDecoder('utf-8',{fatal:true}).decode(buffer.subarray(0,offset)),path.basename(file,'.cube'));return {...lut,id:createHash('sha256').update(JSON.stringify(lut)).digest('hex')};}finally{await handle.close();}
   });
   handler('system:help',async()=>{const result=await shell.openPath(path.join(docsRoot,'사용설명서.html'));if(result)throw new Error(result);});
-  handler('system:reveal',async(file:string)=>{if(typeof file!=='string'||(!allowedFiles.has(key(file))&&!trackingFiles.has(key(file))))throw new Error('알 수 없는 파일입니다.');shell.showItemInFolder(file);});
+  handler('system:reveal',async(file:string)=>{if(typeof file!=='string'||!allowedFiles.has(key(file)))throw new Error('알 수 없는 파일입니다.');shell.showItemInFolder(file);});
   handler('media:import',async(files?:string[])=>{
     if(!files){const result=await dialog.showOpenDialog(win!,{title:'영상 · 오디오 · 이미지 가져오기',properties:['openFile','multiSelections'],filters:[{name:'미디어 파일',extensions:[...mediaExtensions].map(e=>e.slice(1))}]});if(result.canceled)return [];files=result.filePaths;}
     if(!Array.isArray(files)||files.length>100)throw new Error('한 번에 100개 이하의 파일을 가져와 주세요.');
@@ -327,8 +233,8 @@ function setupIPC(){
     if(file!==undefined&&(!localFilePath(file)||!allowedFiles.has(key(file))))throw new Error('열거나 저장한 프로젝트 경로만 다시 저장할 수 있습니다. 다른 이름으로 저장을 사용해 주세요.');
     if(!file||saveAs)file=await chooseSave(`${project.name.replace(/[<>:"/\\|?*]/g,'_')}.sluproj`,['sluproj'])||undefined;
     if(!file)return null;if(path.extname(file).toLowerCase()!=='.sluproj')file+='.sluproj';
-    await assertOutputNotSource(file,[...project.media.map(m=>m.path),...(project.motionPaths||[]).map(a=>a.path)]);
-    await saveProjectWithAssets(project,file,{registry:trackingFiles,warning:message=>{if(win&&!win.isDestroyed()&&!win.webContents.isDestroyed())win.webContents.send('project:warning',message);}});allow(file);await rememberProjectPath(project.id,file);return file;
+    await assertOutputNotSource(file,project.media.map(m=>m.path));
+    await saveProjectWithAssets(project,file);allow(file);await rememberProjectPath(project.id,file);return file;
   }));
   handler('project:collect',(project:Project)=>new Promise<{jobId:string;path:string}|null>((resolve,reject)=>{
     // Hold the same queue as ordinary saves until copying AND publication have
@@ -337,17 +243,17 @@ function setupIPC(){
       await prepareProject(project);
       let file=await chooseSave(`${project.name.replace(/[<>:"/\\|?*]/g,'_')}.sluproj`,['sluproj']);if(!file){resolve(null);return;}
       if(path.extname(file).toLowerCase()!=='.sluproj')file+='.sluproj';const destination=file;
-      await assertOutputNotSource(destination,[...project.media.map(m=>m.path),...(project.motionPaths||[]).map(a=>a.path)]);
-      const jobId=startJob('collect',async(signal,progress)=>{await saveProjectWithAssets(project,destination,{collect:true,registry:trackingFiles,signal,progress});allow(destination);return {path:destination,message:'프로젝트와 원본 파일을 모아 저장했습니다.'};});
+      await assertOutputNotSource(destination,project.media.map(m=>m.path));
+      const jobId=startJob('collect',async(signal,progress)=>{await saveProjectWithAssets(project,destination,{collect:true,signal,progress});allow(destination);return {path:destination,message:'프로젝트와 원본 파일을 모아 저장했습니다.'};});
       resolve({jobId,path:destination});await jobs.get(jobId)!.done;
     }).catch(reject);
   }));
   handler('project:open',async()=>{
     const r=await dialog.showOpenDialog(win!,{filters:[{name:'SLU Studio 프로젝트',extensions:['sluproj']}],properties:['openFile']});if(r.canceled)return null;
     const file=r.filePaths[0],stat=await fs.stat(file);if(stat.size>50*1024*1024)throw new Error('프로젝트 파일이 너무 큽니다.');
-    const derived=(key:string,value:unknown)=>key==='thumbnail'||key==='proxyPath'?undefined:value,saved=await readProject(file),serialized=JSON.stringify(saved,derived);let project=await prepareProject(await resolveProjectAssets(saved,file,path.join(app.getPath('userData'),'tracking-derived')),true);const relinked=new Set<string>();
+    const derived=(key:string,value:unknown)=>key==='thumbnail'||key==='proxyPath'?undefined:value,saved=await readProject(file),serialized=JSON.stringify(saved,derived);let project=await prepareProject(await resolveProjectAssets(saved,file),true);const relinked=new Set<string>();
     const reconnect=async(id:string,replacement:string)=>{
-      const candidate=await relocateProjectSources(project,new Map([[id,replacement]]),path.join(app.getPath('userData'),'tracking-derived'));
+      const candidate=await relocateProjectSources(project,new Map([[id,replacement]]));
       const index=candidate.media.findIndex(m=>m.id===id),media=candidate.media[index];
       if(media.sourceRevision!==await readSourceRevision(replacement)){const refreshed=await probeMedia(replacement,engine,undefined,{derivatives:false});candidate.media[index]=register({...refreshed,id});relinked.add(replacement);}else register(media);project=candidate;
     };
@@ -356,7 +262,7 @@ function setupIPC(){
       const choice=await dialog.showMessageBox(win!,{type:'warning',message:`원본 파일을 찾을 수 없습니다: ${m.name}`,detail:m.path,buttons:['파일 다시 연결','건너뛰기'],defaultId:0,cancelId:1});
       if(choice.response===0){const pick=await dialog.showOpenDialog(win!,{title:`${m.name} 다시 연결`,properties:['openFile'],filters:[{name:'미디어',extensions:[...mediaExtensions].map(e=>e.slice(1))}]});if(!pick.canceled)await reconnect(m.id,pick.filePaths[0]);}
     }else{if(m.proxyPath&&!existsSync(m.proxyPath))delete m.proxyPath;if(m.thumbnail&&!existsSync(m.thumbnail))delete m.thumbnail;register(m);}}
-    project=await refreshChangedProject(project,relinked);trackingFiles.approveProject(project,true);for(const media of project.media)if(existsSync(media.path))queueAnalysis(media);
+    project=await refreshChangedProject(project,relinked);for(const media of project.media)if(existsSync(media.path))queueAnalysis(media);
     allow(file);await rememberProjectPath(project.id,file);return {project,path:file,missing:project.media.filter(m=>!existsSync(m.path)).map(m=>m.path),modified:JSON.stringify(project,derived)!==serialized};
   });
   handler('project:autosave',queueAutosave);
@@ -376,7 +282,7 @@ function setupIPC(){
     try{
       const file=path.join(app.getPath('userData'),'recovery.sluproj');
       if((await fs.stat(file)).size>50*1024*1024)return null;
-      return await prepareRecoveredProject(JSON.parse(await fs.readFile(file,'utf8')));
+      return await prepareRecoveredProject(dropRemovedFeatures(JSON.parse(await fs.readFile(file,'utf8'))) as Project);
     }catch{return null;}
   });
   handler('project:export',async(project:Project,settings:ExportSettings)=>{
@@ -388,7 +294,7 @@ function setupIPC(){
     // A name typed with another video extension (강의.mp4 while exporting MOV) gets the right one instead of two.
     const typed=path.extname(output).toLowerCase(),finalPath=typed===`.${settings.format}`?output:['.mov','.mp4','.webm','.gif','.wav'].includes(typed)?`${output.slice(0,-typed.length)}.${settings.format}`:`${output}.${settings.format}`;
     if(finalPath!==output&&existsSync(finalPath)){const answer=await dialog.showMessageBox(win!,{type:'question',buttons:['덮어쓰기','취소'],defaultId:1,cancelId:1,message:`${path.basename(finalPath)} 파일이 이미 있습니다. 덮어쓸까요?`});if(answer.response!==0)return null;}
-    await assertOutputNotSource(finalPath,[...project.media.map(m=>m.path),...(project.motionPaths||[]).map(a=>a.path)]);
+    await assertOutputNotSource(finalPath,project.media.map(m=>m.path));
     // The exporter's last line says whether it had to start over (GPU encoder or GPU processing failed);
     // the export log keeps the reason.
     const jobId=startJob('export',async(signal,progress)=>{
@@ -423,16 +329,6 @@ function setupIPC(){
       }catch(error){if(attemptId)failPreviewPreparation(media,attemptId,error);throw error;}
     })};
   });
-  handler('media:cutout',async(media:MediaAsset,options:PersonCutoutOptions)=>{checkMedia(media);return {jobId:startJob('cutout',async(signal,progress)=>{
-    const revision=await requireSourceRevision(media.path,media.sourceRevision),derivedDir=path.join(app.getPath('userData'),'media-derived');let result:MediaAsset|undefined,complete=false;
-    try{
-      result=await removePersonBackground(media,options,{...engine,derivedDir,createMatting:(config,signal)=>MattingProcess.create({...config,signal,modelPath:path.join(resourceRoot,'models',config.quality==='precision'?'person-matting-rvm-resnet50.onnx':'person-matting-rvm.onnx')})},(p,m)=>progress(p*.9,m),signal);
-      result=await createProxy(result,engine,(p)=>progress(.9+.1*p,'투명 영상 미리보기 준비 중'),signal);
-      if(signal.aborted)throw new CancelledError();await requireSourceRevision(media.path,revision);await requireSourceRevision(result.path,result.sourceRevision);
-      register(result);queueAnalysis(result);complete=true;return {media:result,path:result.path,message:'배경 제거 완료'};
-    }finally{if(!complete&&result&&insideDirectory(path.resolve(result.path),path.resolve(derivedDir))&&path.basename(result.path).startsWith('cutout-'))await fs.unlink(result.path).catch(()=>{});}
-  })};});
-  handler('media:stabilize',async(media:MediaAsset,options:StabilizationOptions)=>{checkMedia(media);return {jobId:startJob('stabilize',async(signal,progress)=>{const result=await playableDerived(media,signal,progress,(ctx,p)=>stabilizeMedia(media,options,ctx,p,signal));return {media:result,path:result.path,message:'흔들림 보정 완료'};})};});
   handler('media:freeze',async(media:MediaAsset,time:number)=>{checkMedia(media);return {jobId:startJob('freeze',async(signal,progress)=>{const result=await freezeFrame(media,time,{...engine,derivedDir:path.join(app.getPath('userData'),'media-derived')},progress,signal);register(result);queueAnalysis(result);return {media:result,path:result.path,message:'정지 프레임 준비 완료'};})};});
   handler('media:reverse',async(media:MediaAsset,options:ReverseOptions)=>{checkMedia(media);return {jobId:startJob('reverse',async(signal,progress)=>{const result=await playableDerived(media,signal,progress,(ctx,p)=>reverseMedia(media,options,ctx,p,signal));return {media:result,path:result.path,message:'역재생 완료'};})};});
   handler('media:combine',async(project:Project,clipIds:string[])=>{
@@ -451,30 +347,6 @@ function setupIPC(){
         register(media);queueAnalysis(media);complete=true;
         return {media,path:media.path,message:'합치기 완료'};
       }finally{if(!complete)await fs.rm(output,{force:true}).catch(()=>{});}
-    })};
-  });
-  handler('media:track',async(media:MediaAsset,options:TrackingOptions)=>{checkMedia(media);return {jobId:startJob('track',async(signal,progress)=>{
-    const revision=await requireSourceRevision(media.path,media.sourceRevision),tracking=await trackMedia(media,options,{...engine,derivedDir:path.join(app.getPath('userData'),'tracking-derived'),createTracker:(backend,signal)=>TrackingProcess.create({modelPath:path.join(resourceRoot,'models','object-tracking-vit.onnx'),backend,signal})},progress,signal);
-    try{
-      await requireSourceRevision(media.path,revision);await trackingFiles.register(tracking,media.path,signal);if(signal.aborted)throw new CancelledError();
-      return {tracking,path:tracking.path,message:'객체 추적 완료'};
-    }catch(error){trackingFiles.forget(tracking.path);if(insideDirectory(tracking.path,path.join(app.getPath('userData'),'tracking-derived')))await fs.rm(tracking.path,{force:true}).catch(()=>{});throw error;}
-  })};});
-  handler('tracking:still',(id:string,media:MediaAsset,time:number,maxDimension=1280)=>{checkMedia(media);return trackingStills.request(id,media,time,maxDimension);});
-  handler('tracking:cancel-still',(id:string)=>trackingStills.cancel(id));
-  handler('tracking:read',(file:string,time:number,limit=256)=>trackingFiles.read(file,time,limit));
-  handler('tracking:reconnect',async(project:Project,id:string)=>{
-    await prepareProject(project);const analysis=project.motionPaths?.find(a=>a.id===id);if(!analysis)throw new Error('추적 경로가 프로젝트에 없습니다.');
-    const expected=trackingFiles.referenceFor(analysis);
-    if(!expected)throw new Error('이 프로젝트에는 추적 파일 확인 정보가 없습니다. 원본 영상에서 다시 분석하세요.');
-    // Pin trusted identity before the dialog/async job; opening another project
-    // while it runs must not replace this operation's source/hash proof.
-    const snapshot=structuredClone(project);snapshot.fileReferences=[...(snapshot.fileReferences||[]).filter(r=>r.kind!=='tracking'||r.id!==id),structuredClone(expected)];
-    const pick=await dialog.showOpenDialog(win!,{title:'추적 파일 다시 연결',properties:['openFile'],filters:[{name:'SLU 추적 파일',extensions:['slutrack']}]});if(pick.canceled)return null;
-    return {jobId:startJob('relink',async(signal,progress)=>{
-      const result=await reconnectTrackingFile(snapshot,id,pick.filePaths[0],path.join(app.getPath('userData'),'tracking-derived'),{signal,progress});
-      trackingFiles.approveProject({...snapshot,motionPaths:[result.analysis],fileReferences:[result.reference]},true);allow(result.analysis.path);
-      return {trackingReconnect:result,path:result.analysis.path,message:'추적 파일을 다시 연결했습니다.'};
     })};
   });
   handler('media:video-range',async(media:MediaAsset)=>{
@@ -567,8 +439,7 @@ if(!single)app.quit();else{
     const pending=[...jobs.values()];for(const job of pending)job.controller.abort();
     // Give child processes and queued recovery writes time to close cleanly before exit.
     const timeout=setTimeout(()=>app.quit(),15000);
-    void Promise.allSettled([flushAutosave(),manualSaves.flush(),audioPreviews.close(),trackingStills.close(),...pending.map(job=>job.done)])
-      .then(()=>Promise.allSettled([...enhancementPreviews.keys()].map(discardEnhancementPreview)))
+    void Promise.allSettled([flushAutosave(),manualSaves.flush(),audioPreviews.close(),...pending.map(job=>job.done)])
       .finally(()=>{clearTimeout(timeout);app.quit();});
   });
 }

@@ -6,7 +6,7 @@ package = json.loads((root / 'package.json').read_text(encoding='utf8'))
 version = package['version']
 license_filters = next(item['filter'] for item in package['build']['extraResources'] if item['to']=='licenses')
 out = root / 'release' / f'SLU-Studio-{version}-source.zip'
-folders = ['src', 'electron', 'shared', 'native', 'scripts', 'tests', 'docs', 'examples', 'resources/licenses', 'resources/models']
+folders = ['src', 'electron', 'shared', 'native', 'scripts', 'tests', 'docs', 'examples', 'resources/licenses']
 files = ['package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts', 'index.html', 'caption-export.html', 'README.md', 'LICENSE', '.gitignore', 'resources/icon.png', 'resources/icon.ico']
 with ZipFile(out, 'w', compression=ZIP_DEFLATED, compresslevel=6) as archive:
     for name in files:

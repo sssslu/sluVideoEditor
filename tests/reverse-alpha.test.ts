@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {promises as fs} from 'node:fs';
-import {NutVideoStream} from '../electron/nut-video';
+import {NutVideoStream} from './nut-video';
 import {reverseMedia} from '../electron/reverse';
 import {probeMedia,runProcess} from '../electron/media';
 
-test('cutout FFV1 reverse keeps every RGB/alpha byte across chunk boundaries and reverses exact VFR display intervals',async()=>{
+test('transparent FFV1 reverse keeps every RGB/alpha byte across chunk boundaries and reverses exact VFR display intervals',async()=>{
  const root=path.resolve('.test-artifacts/reverse-alpha',Date.now().toString());await fs.mkdir(root,{recursive:true});
  const ctx={ffmpeg:path.resolve('resources/bin/ffmpeg.exe'),ffprobe:path.resolve('resources/bin/ffprobe.exe'),cacheDir:path.join(root,'cache'),derivedDir:path.join(root,'derived'),reverseBufferBytes:32*32*4*2};
  const mux=new NutVideoStream(32,32),pts=[0,100000,250000,300000,700000],frames=pts.map((_,i)=>Buffer.from(Uint8Array.from({length:32*32*4},(_,p)=>(i*43+p*7)%256)));

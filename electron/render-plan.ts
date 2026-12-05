@@ -10,7 +10,7 @@ export function planRenderWindows(project:Project,settings:ExportSettings,maxSec
   const tracks=new Map(project.tracks.map(t=>[t.id,t])),media=new Map(project.media.map(m=>[m.id,m]));
   const visual=settings.format==='wav'?[]:project.clips.filter(c=>c.text===undefined&&media.get(c.mediaId||'')?.kind!=='audio'&&visualTrackEnabled(project,tracks.get(c.trackId))).map(clip=>{const e=transitionPlan.byClip.get(clip.id)!;return {clip,start:clip.start+e.visualFrom,end:clip.start+e.visualTo};});
   const audio=settings.format==='gif'?[]:project.clips.filter(c=>c.text===undefined&&c.volume>0&&media.get(c.mediaId||'')?.hasAudio&&audioTrackEnabled(project,tracks.get(c.trackId))).map(clip=>{const e=transitionPlan.byClip.get(clip.id)!;return {clip,start:clip.start+e.audioFrom,end:clip.start+e.audioTo};});
-  const richCaptions=settings.format!=='wav'&&project.clips.some(c=>(c.captionStyle||(c.text!==undefined&&c.motionBinding))&&visualTrackEnabled(project,tracks.get(c.trackId)));
+  const richCaptions=settings.format!=='wav'&&project.clips.some(c=>c.captionStyle&&visualTrackEnabled(project,tracks.get(c.trackId)));
   for(const [clips,label] of [[visual,'영상'],[audio,'오디오']] as const){const events=clips.flatMap(c=>[{time:c.start,delta:1},{time:c.end,delta:-1}]).sort((a,b)=>a.time-b.time||a.delta-b.delta);let active=0;for(const event of events){active+=event.delta;if(active>32)throw new Error(`한 시점에 겹치는 ${label} 소스가 32개를 초과합니다. 일부 트랙을 먼저 합성해 주세요.`);}}
   const result:RenderWindow[]=[];const maxFrames=Math.max(1,Math.round(Math.min(30,Math.max(.25,maxSeconds))*fps));
   for(let startFrame=0;startFrame<totalFrames;){

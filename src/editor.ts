@@ -6,8 +6,7 @@ import {assertSpeedCurve,clipSourceSpan,speedCurveMean,MIN_SPEED,MAX_SPEED,MAX_C
 import {reconcileTransitions} from '../shared/transition-edits';
 import {assertCaptionWords,trimCaptionWords,defaultCaptionStyle,resizeCaptionStyle,unifyTextClips} from '../shared/captions';
 import {previewProxyPath} from '../shared/media-clock';
-import {reconcileMotion,resizeMotionBinding} from '../shared/motion';
-import {reconcileEnhancementSources} from '../shared/processing';
+import {pruneProjectFiles} from '../shared/project-files';
 
 export function useHistory() {
   const [project, setState] = useState<Project>(startingProject);
@@ -22,7 +21,7 @@ export function useHistory() {
   // A text or color field records one undo step per focus, however many input events it sends.
   const coalesced=useRef<EventTarget|undefined>(undefined);
   useEffect(()=>{const end=(event:FocusEvent)=>{if(event.target===coalesced.current)coalesced.current=undefined;};document.addEventListener('focusout',end);return()=>document.removeEventListener('focusout',end);},[]);
-  const [transitionNotice,setTransitionNotice]=useState<{count:number;enhancements?:number}|null>(null);
+  const [transitionNotice,setTransitionNotice]=useState<{count:number}|null>(null);
   const clearTransitionNotice=useCallback(()=>setTransitionNotice(null),[]);
   const rebase=useCallback((snapshot:Project)=>{
     let changed=false;
@@ -34,9 +33,9 @@ export function useHistory() {
       const result=keys.length===Object.keys(asset).length&&keys.every(key=>asset[key]===merged[key])?asset:merged;
       rebasedAssets.current.set(asset,{source:authority,asset:result});changed ||= result!==asset;return result;
     });
-    if(!changed)return {project:snapshot,detached:[] as string[],enhancements:[] as string[]};
-    const enhancements=reconcileEnhancementSources(snapshot,{...snapshot,media}),result=reconcileTransitions(snapshot,enhancements.project);
-    return {...result,enhancements:enhancements.detached,project:{...result.project,updatedAt:new Date().toISOString()}};
+    if(!changed)return {project:snapshot,detached:[] as string[]};
+    const result=reconcileTransitions(snapshot,{...snapshot,media});
+    return {...result,project:{...result.project,updatedAt:new Date().toISOString()}};
   },[]);
   const checkpoint = useCallback(() => {
     // A press that ends up changing nothing (a click on a slider) must not leave an empty undo step.
@@ -67,7 +66,7 @@ export function useHistory() {
       }
     }
     const before=rebase(previous),after=rebase({...next,version:10});
-    const refreshed=reconcileEnhancementSources(previous,after.project),reconciled=reconcileTransitions(previous,reconcileMotion(previous,refreshed.project));
+    const reconciled=reconcileTransitions(previous,pruneProjectFiles(after.project));
     let onlySourceRefresh=false;
     if(sourceChanged||options?.authoritativeSources?.length){
       const contents=JSON.stringify({...reconciled.project,updatedAt:''});
@@ -78,8 +77,7 @@ export function useHistory() {
     if(record&&!onlySourceRefresh){if(!options?.coalesce||options.coalesce!==coalesced.current)checkpoint();coalesced.current=options?.coalesce;}
     current.current = {...reconciled.project, updatedAt:new Date().toISOString()};
     const detached=new Set([...before.detached,...after.detached,...reconciled.detached]);
-    const enhancements=new Set([...before.enhancements,...after.enhancements,...refreshed.detached]);
-    if(detached.size||enhancements.size)setTransitionNotice({count:detached.size,enhancements:enhancements.size});
+    if(detached.size)setTransitionNotice({count:detached.size});
     setState(current.current);
   }, [checkpoint,rebase]);
   const reset = useCallback((next:Project) => {
@@ -90,12 +88,12 @@ export function useHistory() {
     // A step that holds what is on screen now (a drag that ended where it began, a value typed back) is skipped.
     let next=past.current.pop();while(next&&(next===now||(same??=content(now))===content(next)))next=past.current.pop();if(!next){setRevision(r=>r+1);return;}const restored=rebase(next);coalesced.current=undefined;
     future.current.push(current.current);current.current=restored.project;setState(current.current);setRevision(r=>r+1);
-    if(restored.detached.length||restored.enhancements.length)setTransitionNotice({count:restored.detached.length,enhancements:restored.enhancements.length});
+    if(restored.detached.length)setTransitionNotice({count:restored.detached.length});
   }, [rebase]);
   const redo = useCallback(() => {
     const next=future.current.pop();if(!next)return;const restored=rebase(next);coalesced.current=undefined;
     past.current.push(current.current);current.current=restored.project;setState(current.current);setRevision(r=>r+1);
-    if(restored.detached.length||restored.enhancements.length)setTransitionNotice({count:restored.detached.length,enhancements:restored.enhancements.length});
+    if(restored.detached.length)setTransitionNotice({count:restored.detached.length});
   }, [rebase]);
   return {project,current,change,reset,checkpoint,undo,redo,canUndo:past.current.some(p=>p!==current.current),canRedo:!!future.current.length,revision,transitionNotice,clearTransitionNotice};
 }
@@ -224,5 +222,5 @@ export function mergeAsset(base:MediaAsset,update?:Partial<MediaAsset>):MediaAss
 }
 export function resizeProject(p:Project,width:number,height:number):Project {
   const sx=width/p.width,sy=height/p.height;
-  return {...p,width,height,clips:p.clips.map(c=>({...c,x:clamp(c.x*sx,-16384,16384),y:clamp(c.y*sy,-16384,16384),fontSize:clamp(c.fontSize*sy,4,1000),...(c.textRuns?{textRuns:c.textRuns.map(run=>run.size===undefined?run:{...run,size:clamp(run.size*sy,4,1000)})}:{}),captionStyle:resizeCaptionStyle(c.captionStyle,sy),...(c.motionBinding?{motionBinding:resizeMotionBinding(c.motionBinding,p,width,height)}:{}),keyframes:c.keyframes.map(k=>({...k,x:clamp(k.x*sx,-16384,16384),y:clamp(k.y*sy,-16384,16384)}))}))};
+  return {...p,width,height,clips:p.clips.map(c=>({...c,x:clamp(c.x*sx,-16384,16384),y:clamp(c.y*sy,-16384,16384),fontSize:clamp(c.fontSize*sy,4,1000),...(c.textRuns?{textRuns:c.textRuns.map(run=>run.size===undefined?run:{...run,size:clamp(run.size*sy,4,1000)})}:{}),captionStyle:resizeCaptionStyle(c.captionStyle,sy),keyframes:c.keyframes.map(k=>({...k,x:clamp(k.x*sx,-16384,16384),y:clamp(k.y*sy,-16384,16384)}))}))};
 }

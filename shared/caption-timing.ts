@@ -187,7 +187,7 @@ export function splitCaption(clip:Clip,maxChars:number,fps:number):Clip[]{
 /** What decides whether two captions look the same. Left out: values nothing draws (the old font
  * family and text style, the removed word-highlight settings) and the key order of the style. */
 const drawnStyle=(c:Clip)=>c.captionStyle&&Object.entries(c.captionStyle).filter(([key])=>key!=='highlight'&&key!=='activeColor'&&key!=='highlightEstimated').sort(([a],[b])=>a<b?-1:1);
-const lookKey=(c:Clip)=>JSON.stringify([c.trackId,c.fontSize,c.color,c.textBackground,c.align,drawnStyle(c),c.x,c.y,c.scale,c.rotation,c.opacity,c.keyframes.length,c.motionBinding?1:0]);
+const lookKey=(c:Clip)=>JSON.stringify([c.trackId,c.fontSize,c.color,c.textBackground,c.align,drawnStyle(c),c.x,c.y,c.scale,c.rotation,c.opacity,c.keyframes.length]);
 /** Neighbouring captions on one track joined into longer ones: only captions that look the same,
  * follow each other within `maxGap` seconds and fit `maxChars` and `maxDuration` together. A caption
  * ending a sentence only takes a short follower. */
@@ -252,6 +252,6 @@ export function mergeProjectCaptions(p:Project,ids:readonly string[],maxChars:nu
 export function speechAudioProject(p:Project,start:number,end:number):Project{
   const tracks=new Map(p.tracks.map(t=>[t.id,t])),media=new Map(p.media.map(m=>[m.id,m]));
   const clips=p.clips.filter(c=>{const m=media.get(c.mediaId||'');return c.text===undefined&&!!m&&(m.kind==='audio'||!!m.hasAudio)&&c.volume>0&&audioTrackEnabled(p,tracks.get(c.trackId))&&c.start<end-1e-9&&c.start+c.duration>start+1e-9;})
-    .map(c=>{const a=Math.max(start,c.start)-c.start,b=Math.min(end,c.start+c.duration)-c.start,t=a>1e-9||b<c.duration-1e-9?trimClip(c,a,b):c;return {...t,start:Math.max(0,t.start-start),motionBinding:undefined,keyframes:[]};});
+    .map(c=>{const a=Math.max(start,c.start)-c.start,b=Math.min(end,c.start+c.duration)-c.start,t=a>1e-9||b<c.duration-1e-9?trimClip(c,a,b):c;return {...t,start:Math.max(0,t.start-start),keyframes:[]};});
   return {...p,tracks:p.tracks.map(t=>({...t,locked:false})),clips,transitions:[],markers:undefined};
 }

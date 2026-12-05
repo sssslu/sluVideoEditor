@@ -14,13 +14,6 @@ for(const [location,resolution] of Object.entries(lock.packages||{})) {
   const names=(await readdir(directory)).filter(name=>/^(LICENSE|LICENCE|COPYING|NOTICE)(\..*)?$/i.test(name)).sort();
   const files=[];
   for(const name of names)files.push({name,text:await readFile(path.join(directory,name),'utf8')});
-  // These two upstream npm tarballs omit their MIT text. Use the exact,
-  // checksum-pinned release license collected by prepare-tracking.mjs.
-  if(!files.length&&['onnxruntime-node','onnxruntime-common'].includes(metadata.name)&&metadata.version==='1.31.1'){
-    const text=await readFile(path.join(destination,'ONNXRuntime-LICENSE.txt'),'utf8');
-    if(createHash('sha256').update(text).digest('hex')!=='2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c')throw new Error('ONNX Runtime release license checksum mismatch');
-    files.push({name:'LICENSE (upstream v1.31.1)',text});
-  }
   if(!files.length)throw new Error(`License text not found: ${metadata.name}@${metadata.version}`);
   const repository=typeof metadata.repository==='string'?metadata.repository:metadata.repository?.url;
   entries.push({name:metadata.name,version:metadata.version,license:metadata.license,repository,resolved:resolution.resolved,integrity:resolution.integrity,files});

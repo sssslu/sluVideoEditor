@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {promises as fs} from 'node:fs';
 import path from 'node:path';
-import {NutVideoStream} from '../electron/nut-video';
+import {NutVideoStream} from './nut-video';
 import {runProcess} from '../electron/media';
 
 const root=path.resolve('.test-artifacts/nut-video'),ffmpeg=path.resolve('resources/bin/ffmpeg.exe'),ffprobe=path.resolve('resources/bin/ffprobe.exe');
@@ -36,7 +36,7 @@ test('bad dimensions, frame sizes and nonmonotonic timestamps are rejected befor
  const packets=mux.frame(data,0);assert.equal(packets[2].buffer,data.buffer);assert.throws(()=>mux.frame(data,0));
 });
 
-test('8K transport requires the explicit bounded enhancement pixel allowance',()=>{
+test('8K transport requires the explicit bounded pixel allowance',()=>{
  assert.throws(()=>new NutVideoStream(7680,4320));
  const mux=new NutVideoStream(7680,4320,33177600);
  assert.equal(mux.frameBytes,7680*4320*4);

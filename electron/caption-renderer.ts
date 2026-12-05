@@ -32,7 +32,7 @@ async function handle(message:CaptionRasterRequest):Promise<CaptionRasterRespons
   if(message.op==='init'){project=message.project;settings=message.settings;await ensureCaptionFonts();return {id:message.id};}
   if(message.op==='release'){groups.delete(message.group);return {id:message.id};}
   if(message.op==='prepare'){
-    if(!project||message.clips.some(clip=>(!clip.captionStyle&&!clip.motionBinding)||clip.text===undefined))throw new Error('자막 렌더 요청이 올바르지 않습니다.');
+    if(!project||message.clips.some(clip=>!clip.captionStyle||clip.text===undefined))throw new Error('자막 렌더 요청이 올바르지 않습니다.');
     const bounds=boundsFor(message.clips);groups.set(message.group,{clips:message.clips,bounds});return {id:message.id,bounds};
   }
   const group=groups.get(message.group);if(!group||!Number.isInteger(message.globalFrame)||message.globalFrame<0)throw new Error('자막 프레임 요청이 올바르지 않습니다.');
