@@ -10,12 +10,13 @@ const inputFiles = [
   'vite.config.ts', 'tsconfig.json',
   'scripts/build.mjs', 'scripts/build-main.mjs', 'scripts/build-receipt.mjs', 'scripts/build-lock.mjs',
 ];
-const inputDirectories = ['electron', 'shared', 'src'];
+const inputDirectories = ['electron', 'shared', 'src', 'native/enhancement'];
 const outputDirectories = ['dist', 'dist-electron'];
 const requiredOutputs = [
   'dist/index.html', 'dist/caption-export.html',
   'dist-electron/main.cjs', 'dist-electron/preload.cjs',
-  'dist-electron/caption-preload.cjs',
+  'dist-electron/caption-preload.cjs', 'dist-electron/tracking-worker.cjs',
+  'dist-electron/matting-worker.cjs',
 ];
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const sortedMap = value => Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));

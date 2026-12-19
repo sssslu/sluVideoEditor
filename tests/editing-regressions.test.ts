@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newProject,newClip,splitClip,interpolate,keyframeBase,localizeEnvelope} from '../shared/project';
 import {assertProject} from '../shared/validation';
+import {applyEnhancement} from '../shared/processing';
 import {estimateCaptionWords,assertCaptionWords} from '../shared/captions';
+import {insertFreeze} from '../src/freeze';
 import {fadeAt} from '../src/preview/math';
 import {transitionHitRegions} from '../src/preview/renderer';
 import type {Clip,MediaAsset,Transition} from '../shared/types';
@@ -20,6 +22,12 @@ test('splitting a keyframed clip twice keeps trimmed easing intervals inside [0,
 test('estimated caption words end exactly at the clip end',()=>{
   const clip:Clip={...newClip('text-1'),text:'one two three',duration:1.6};
   const words=estimateCaptionWords(clip);assert.equal(words.at(-1)!.end,1.6);assert.doesNotThrow(()=>assertCaptionWords(clip.text!,words,0,clip.duration));
+});
+
+test('a freeze frame of an AI-enhanced clip drops the enhancement link and still validates',()=>{
+  const project=newProject(),derived:MediaAsset={...media,id:'enhanced',path:'C:/clip-x2.mp4'},image:MediaAsset={...media,id:'still',path:'C:/frame.png',kind:'image',hasAudio:false,fps:0,duration:5};
+  project.fps=30;project.media=[media,derived];project.clips=[applyEnhancement({...newClip('video-1',media),id:'clip',duration:4},derived,2)];
+  const result=insertFreeze(project,'clip',2,1,image);assert.equal(result.clip.enhancement,undefined);assert.doesNotThrow(()=>assertProject(result.project));
 });
 
 test('editing one fade of a split piece keeps the cut free of fades',()=>{

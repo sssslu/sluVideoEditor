@@ -13,6 +13,7 @@ export function combinationSignature(project:Project,ids:readonly string[]):stri
     tracks:input.tracks.map(({id,type,hidden,muted})=>({id,type,hidden,muted})),
     media:byId(input.media).map(({name,thumbnail,waveform,proxyPath,...source})=>source),
     colorLuts:byId((input.colorLuts||[]).filter(lut=>luts.has(lut.id))),
+    motionPaths:byId(input.motionPaths||[]),
   };
   return JSON.stringify(snapshot,(_key,value)=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value);
 }

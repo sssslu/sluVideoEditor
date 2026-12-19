@@ -13,7 +13,7 @@ import {newClip, newProject} from '../shared/project.ts';
 
 // Run with npx tsx scripts/e2e-proxy-recovery.mjs after the production build.
 // A real tiny FFV1 file exercises browser-proxy recovery without AI inference.
-const root = path.resolve('.test-artifacts/proxy-recovery-ui', String(Date.now()));
+const root = path.resolve('.test-artifacts/cutout-recovery-ui', String(Date.now()));
 await fs.mkdir(root, {recursive:true});
 const ffmpeg = path.resolve('resources/bin/ffmpeg.exe');
 const ffprobe = path.resolve('resources/bin/ffprobe.exe');
@@ -311,7 +311,7 @@ for (const mode of ['startup-before-confirm', 'startup-after-confirm', 'archive'
       await page.evaluate(() => document.querySelector('.preview-gpu-stage').previewRuntime.setProject(window.recoveryGoodProject));
       await page.waitForFunction(() => !document.querySelector('.gpu-issues') && !document.querySelector('.toast-error'));
       checks.push('Unrelated browser decode failures remain visible and retryable, then clear only after successful decoding');
-      evidence = await editorEvidence(app, import.meta.url);
+      evidence = await editorEvidence(app, import.meta.url, {matting:true});
     }
   } catch (error) {
     await captureElectron(app, {path:path.join(directory, 'failure.png')}).catch(() => {});
@@ -329,5 +329,5 @@ assert.deepEqual(errors, []);
 await fs.writeFile(path.join(root, 'results.json'), JSON.stringify({
   root, ...evidence, checks, reports, errors,
 }, null, 2));
-await fs.writeFile('.test-artifacts/proxy-recovery-ui-current.txt', root);
+await fs.writeFile('.test-artifacts/cutout-recovery-ui-current.txt', root);
 console.log(JSON.stringify({root, checks, errors}));

@@ -16,9 +16,10 @@ const asar = require('@electron/asar');
 const root = path.resolve('.test-artifacts/build-receipt-tests');
 const inputs = ['index.html', 'caption-export.html', 'package-lock.json', 'vite.config.ts', 'tsconfig.json',
   'scripts/build.mjs', 'scripts/build-main.mjs', 'scripts/build-receipt.mjs', 'scripts/build-lock.mjs',
-  'electron/early.ts', 'shared/project.ts', 'src/App.tsx', 'src/assets/fonts/test.ttf'];
+  'electron/early.ts', 'shared/project.ts', 'src/App.tsx', 'src/assets/fonts/test.ttf', 'native/enhancement/seedvr_worker.py'];
 const outputs = ['dist/index.html', 'dist/caption-export.html', 'dist/assets/editor.js', 'dist/assets/editor.css',
-  'dist-electron/main.cjs', 'dist-electron/preload.cjs', 'dist-electron/caption-preload.cjs'];
+  'dist-electron/main.cjs', 'dist-electron/preload.cjs', 'dist-electron/caption-preload.cjs',
+  'dist-electron/tracking-worker.cjs', 'dist-electron/matting-worker.cjs'];
 const pkg = { name: 'fixture-editor', version: '1.10.0-dev.1', main: 'dist-electron/main.cjs', type: 'module', scripts: { build: 'fixture' } };
 
 async function write(directory: string, file: string, data: string) {

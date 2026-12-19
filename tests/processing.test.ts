@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {newClip,newProject,trimClip} from '../shared/project';
 import {clipSourceTime,clipSourceSpan} from '../shared/speed';
-import {applyReversal,restoreReversal,reversalSource,clipMediaIds,clipMediaAvailable,sameSourceInterval,sourceCuesToTimeline} from '../shared/processing';
+import {applyReversal,restoreReversal,reversalSource,clipMediaIds,applyStabilization,clipMediaAvailable,restoreStabilization,sameSourceInterval,sourceCuesToTimeline,stabilizationSource} from '../shared/processing';
 import {assertProject} from '../shared/validation';
 import {readProject} from '../electron/project-store';
 import {assertCaptionWords} from '../shared/captions';
@@ -55,17 +55,35 @@ test('source interval cuts trim timed words and omit outside words without inven
   const [untimed]=sourceCuesToTimeline(source,[{text:'outside timing',start:2,end:4,words:[{from:0,to:7,start:2,end:2.5,timing:'measured'}]}]);assert.equal(untimed.words,undefined);
   assert.throws(()=>sourceCuesToTimeline(source,[{...input,words:[{from:0,to:6,start:2,end:NaN,timing:'measured'}]}]));
 });
+test('stabilization preserves timeline edits, source originals and trim-aware restoration',()=>{
+  const project=newProject();project.media=[original];project.clips=[source];
+  const request=stabilizationSource(project,source);assert.equal(request.start,3);assert.equal(request.duration,clipSourceSpan(source));
+  const derived={...original,id:'derived',path:'C:/derived.mov',name:'derived.mov',duration:request.duration};
+  const corrected=applyStabilization(source,derived,original,request.start,{start:3,duration:request.duration,smoothing:30,crop:'auto'});
+  assert.equal(corrected.start,source.start);assert.deepEqual(corrected.speedCurve,curve);assert.equal(corrected.in,0);
+  project.media.push(derived);project.clips=[corrected];assertProject(project);
+  const trimmed=trimClip(corrected,.4,3.2),restored=restoreStabilization(trimmed),expected=trimClip(source,.4,3.2);
+  assert.equal(restored.mediaId,original.id);assert.equal(restored.stabilization,undefined);
+  for(let i=0;i<=100;i++){const t=trimmed.duration*i/100;assert.ok(Math.abs(clipSourceTime(restored,t)-clipSourceTime(expected,t))<1e-9);}
+  const reanalysis=stabilizationSource({...project,clips:[trimmed]},trimmed);
+  assert.equal(reanalysis.media.id,original.id);assert.equal(reanalysis.start,restored.in);
+});
 test('analysis completion may follow timeline moves but cannot replace a newly edited source interval',()=>{
   assert.equal(sameSourceInterval(source,{...source,start:50,x:100}),true);
   assert.equal(sameSourceInterval(source,{...source,in:4}),false);
   assert.equal(sameSourceInterval(source,{...source,speedCurve:[{position:0,speed:1},{position:1,speed:1}]}),false);
   assert.equal(sameSourceInterval(source,{...source,mediaId:'other'}),false);
 });
+test('stabilization original references and options must be valid before saving',()=>{
+  const p=newProject();p.media=[original];p.clips=[{...source,stabilization:{sourceMediaId:original.id,sourceIn:3,options:{smoothing:30}}}];assertProject(p);
+  assert.throws(()=>assertProject({...p,clips:[{...p.clips[0],stabilization:{...p.clips[0].stabilization!,sourceMediaId:'missing'}}]}));
+  assert.throws(()=>assertProject({...p,clips:[{...p.clips[0],stabilization:{...p.clips[0].stabilization!,options:{zoom:NaN}}}]}));
+});
 test('a copied processed clip cannot be pasted after its original reference was removed',()=>{
-  const derived={...original,id:'derived',path:'C:/derived.mov'},copy=applyReversal(source,derived);
+  const derived={...original,id:'derived',path:'C:/derived.mov'},copy=applyStabilization(source,derived,original,3,{});
   assert.equal(clipMediaAvailable(copy,[derived]),false);
   assert.equal(clipMediaAvailable(copy,[original,derived]),true);
-  assert.equal(clipMediaAvailable(restoreReversal(copy),[original]),true);
+  assert.equal(clipMediaAvailable(restoreStabilization(copy),[original]),true);
 });
 test('opening a legacy project upgrades its format in memory without rewriting the source file',async()=>{
   const directory=await mkdtemp(path.join(os.tmpdir(),'slu-format-')),file=path.join(directory,'legacy.sluproj');
@@ -77,18 +95,20 @@ test('opening a legacy project upgrades its format in memory without rewriting t
 test('reverse restores the opposite original trim boundary and retains timeline envelopes and rate curves',()=>{
   const project=newProject();project.media=[original];project.clips=[source];
   const request=reversalSource(project,source),derived={...original,id:'reverse',path:'C:/reverse.mov',duration:request.duration},reversed=applyReversal(source,derived);
-  assert.equal(request.start,source.in);assert.equal(reversed.in,0);assert.equal(reversed.duration,source.duration);assert.equal(reversed.start,source.start);assert.deepEqual(reversed.speedCurve,curve);assert.deepEqual(restoreReversal(reversed),{...source,reversal:undefined});
+  assert.equal(request.start,source.in);assert.equal(reversed.in,0);assert.equal(reversed.duration,source.duration);assert.equal(reversed.start,source.start);assert.deepEqual(reversed.speedCurve,curve);assert.deepEqual(restoreReversal(reversed),{...source,reversal:undefined,stabilization:undefined});
   const trimmed=trimClip(reversed,.4,2.8),restored=restoreReversal(trimmed),expectedStart=source.in+clipSourceSpan(source)-clipSourceSpan(trimClip(source,0,2.8));
   assert.ok(Math.abs(restored.in-expectedStart)<1e-9);assert.equal(restored.duration,2.4);assert.deepEqual(restored.speedCurve,trimmed.speedCurve);assert.equal(restored.sourceClipOffset,trimmed.sourceClipOffset);
   assert.equal(sameSourceInterval(reversed,{...reversed,start:90,opacity:.5}),true);assert.equal(sameSourceInterval(reversed,{...reversed,reversal:undefined}),false);
   project.media.push(derived);project.clips=[trimmed];assertProject(project);assert.throws(()=>assertProject({...project,version:6}));assert.throws(()=>reversalSource(project,reversed));
 });
 
-test('a reversal depends on both its original and its reversed file and rejects broken links',()=>{
-  const reverse={...original,id:'reverse',path:'C:/reverse.mov',duration:clipSourceSpan(source)},reversed=applyReversal(source,reverse),trimmed=trimClip(reversed,.4,3.2);
-  const media=[original,reverse],project={...newProject(),media,clips:[trimmed]};assertProject(project);
-  assert.deepEqual(new Set(clipMediaIds(trimmed)),new Set(media.map(m=>m.id)));for(const asset of media){const rest=media.filter(m=>m.id!==asset.id);assert.equal(clipMediaAvailable(trimmed,rest),false);assert.throws(()=>assertProject({...project,media:rest}));}
-  for(const bad of [{...trimmed.reversal!,sourceDuration:NaN},{...trimmed.reversal!,sourceIn:-1},{...trimmed.reversal!,derivedMediaId:original.id}])assert.throws(()=>assertProject({...project,clips:[{...trimmed,reversal:bad}]}));
+test('reverse composes with corrections before and after it, retaining every source dependency',()=>{
+  const first={...original,id:'first',path:'C:/first.mov',duration:clipSourceSpan(source)},stabilized=applyStabilization(source,first,original,source.in,{}),reverse={...first,id:'reverse',path:'C:/reverse.mov'},reversed=applyReversal(stabilized,reverse),trimmed=trimClip(reversed,.4,3.2),later={...first,id:'later',path:'C:/later.mov',duration:clipSourceSpan(trimmed)},corrected=applyStabilization(trimmed,later,reverse,trimmed.in,{smoothing:30}),secondTrim=trimClip(corrected,.3,2),result=restoreReversal(secondTrim);
+  assert.equal(result.mediaId,first.id);assert.deepEqual(result.stabilization,stabilized.stabilization);assert.equal(result.reversal,undefined);assert.deepEqual(result.speedCurve,secondTrim.speedCurve);
+  const reverseStart=trimmed.in+secondTrim.in,span=clipSourceSpan(secondTrim);assert.ok(Math.abs(result.in-(reverse.duration-reverseStart-span))<1e-9);assert.ok(Math.abs(restoreStabilization(result).in-(source.in+result.in))<1e-9);
+  const media=[original,first,reverse,later],project={...newProject(),media,clips:[secondTrim]};assertProject(project);
+  assert.deepEqual(new Set(clipMediaIds(secondTrim)),new Set(media.map(m=>m.id)));for(const asset of media){const rest=media.filter(m=>m.id!==asset.id);assert.equal(clipMediaAvailable(secondTrim,rest),false);assert.throws(()=>assertProject({...project,media:rest}));}
+  for(const bad of [{...secondTrim.reversal!,sourceDuration:NaN},{...secondTrim.reversal!,sourceIn:-1},{...secondTrim.reversal!,derivedMediaId:first.id},{...secondTrim.reversal!,priorStabilization:{sourceMediaId:original.id,sourceIn:0,options:{zoom:NaN}}}])assert.throws(()=>assertProject({...project,clips:[{...secondTrim,reversal:bad}]}));
   assert.throws(()=>restoreReversal({...reversed,in:reverse.duration+1}));
 });
 

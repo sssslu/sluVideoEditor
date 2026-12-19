@@ -84,13 +84,13 @@
   background: var(--slu-bg);
   border-color: var(--slu-line);
 }
-.app-header,.tool-rail,.library-panel,.inspector,.inspector-section,.inspector-tabs,.selected-clip-name,.timeline-toolbar,.track-row,.modal-actions,.shortcut-grid > div,.transition-pair{
+.app-header,.tool-rail,.library-panel,.inspector,.inspector-section,.inspector-tabs,.selected-clip-name,.timeline-toolbar,.track-row,.modal-actions,.shortcut-grid > div,.transition-pair,.tracking-settings fieldset{
   border-color: var(--slu-line);
 }
-.panel-heading,.section-heading > button{
+.panel-heading,.section-heading > button,.tracking-settings legend{
   color: var(--slu-ink);
 }
-.text-button,.icon-button,.panel-heading > svg,.section-heading > button > svg,.tool-rail > button,.inspector-tabs button,.monitor-tabs > button,.number-field,.inline-field,.slider-field > div,.slider-value,.timecode,.source-heading > small,.source-marks > span,.source-marks button,.source-transport > .timecode,.selected-clip-name > span,.selected-clip-name > small,.keyframe-property,.keyframe-property > span:last-child,.transition-duration-readout,.transition-pair{
+.text-button,.icon-button,.panel-heading > svg,.section-heading > button > svg,.tool-rail > button,.inspector-tabs button,.monitor-tabs > button,.number-field,.inline-field,.slider-field > div,.slider-value,.timecode,.source-heading > small,.source-marks > span,.source-marks button,.source-transport > .timecode,.selected-clip-name > span,.selected-clip-name > small,.keyframe-property,.keyframe-property > span:last-child,.transition-duration-readout,.transition-pair,.tracking-source span,.tracking-status,.tracking-transport label,.tracking-range label,.tracking-progress,.tracking-settings .text-button,.tracking-anchors > span{
   color: var(--slu-muted);
 }
 .functional-empty > span,.functional-note,.field-note,.media-spec,.number-field small,.transition-library-note,.context-caption,.timeline-context kbd,.ruler-label,.ruler-ticks > span,.track-controls > span{
@@ -123,7 +123,7 @@ input, textarea, select {
 .selected-clip-name input, .text-editor, .source-marks input,
 .form-field select, .form-field input, .keyframe-property select,
 .keyframe-list select,
-.caption-color input[type=color], .search-field {
+.caption-color input[type=color], .search-field, .tracking-settings input, .tracking-settings select, .tracking-transport input {
   background: var(--slu-input);
   border-color: var(--slu-line-strong);
   color: var(--slu-ink);
@@ -146,6 +146,9 @@ input:focus, textarea:focus, select:focus,
 }
 input[type=range] {
   background: var(--slu-line-strong);
+}
+.tracking-scrubber,.tracking-check input,.tracking-progress progress {
+  accent-color: var(--slu-accent);
 }
 ::selection {
   background: #755c3b;
@@ -182,10 +185,10 @@ input[type=range] {
   color: var(--slu-ink);
   border-color: var(--slu-line-strong);
 }
-.segmented {
+.segmented,.icon-button.bordered {
   border-color: var(--slu-line-strong);
 }
-.icon-button.active,.tool-rail > button.active,.aspect-grid > button.active,.preset-buttons > button.active,.segmented > button.active,.quality-options > button.active,.transition-kind-grid > button.active{
+.icon-button.active,.tool-rail > button.active,.aspect-grid > button.active,.preset-buttons > button.active,.segmented > button.active,.quality-options > button.active,.transition-kind-grid > button.active,.tracking-anchors > div.active{
   background: var(--slu-selected);
   border-color: var(--slu-selected-line);
   color: var(--slu-accent);
@@ -393,13 +396,13 @@ input[type=range] {
 .jobs-panel .panel-heading {
   background: var(--slu-raised);
 }
-.export-summary,.transcribe-source,.recovery-card,.job-card{
+.export-summary,.transcribe-source,.recovery-card,.job-card,.tracking-anchors > div{
   background: var(--slu-surface);
   border-color: var(--slu-line);
 }
 .modal-heading h2, .export-summary strong, .transcribe-source b,
 .recovery-card h3, .job-title b, .dropdown > button,
-.timeline-context > button {
+.timeline-context > button, .tracking-anchors button {
   color: var(--slu-ink);
 }
 .modal-heading p,.form-field > span,.quality-options small,.quality-options > button.active small,.transcribe-source,.transcribe-source span,.shortcut-grid > div,.recovery-card p,.recovery-card small,.job-title,.job-title > span,.job-title > button,.job-card p,.jobs-empty,.browser-fallback p{
@@ -432,10 +435,10 @@ input[type=range] {
   border-color: #79534c;
 }
 .toast-error, .toast-error > span, .job-error .job-title,
-.job-error p {
+.job-error p, .enhancement-error {
   color: var(--slu-error);
 }
-.inline-warning, .gpu-issues > div {
+.inline-warning, .gpu-issues > div, .tracking-error {
   background: #30271d;
   border-color: #715b3f;
   color: #e0c19a;
@@ -456,6 +459,18 @@ input[type=range] {
   background: #161615ed;
   border-color: var(--slu-line-strong);
   color: var(--slu-muted);
+}
+.tracking-view,.enhancement-pictures figure {
+  background: var(--slu-bg);
+  border-color: var(--slu-line);
+}
+.tracking-loading,.enhancement-video-message {
+  background: #0d0d0dcc;
+  color: var(--slu-muted);
+}
+.enhancement-pictures figcaption {
+  color: var(--slu-ink);
+  background: var(--slu-surface);
 }
 .timeline-panel .timeline-clip:focus-visible {
   outline: 2px solid var(--slu-accent);

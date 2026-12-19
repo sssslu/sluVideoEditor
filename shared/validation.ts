@@ -5,6 +5,7 @@ import {assertCaptionWords,assertCaptionStyle,MAX_PROJECT_CAPTION_WORDS} from '.
 import {assertColorGrade,assertColorLut,MAX_PROJECT_LUT_VALUES} from './color';
 import {assertAudioEQ} from './audio-eq';
 import {assertTextRuns} from './text-runs';
+import {assertProjectMotion} from './motion-validation';
 import {assertProjectFiles} from './project-files';
 const finite = (v:unknown,min:number,max:number) => typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
 const str = (v:unknown,max=8192) => typeof v==='string'&&v.length<=max&&!v.includes('\0');
@@ -12,8 +13,13 @@ const id = (v:unknown) => str(v,128)&&(v as string).trim().length>0;
 const bool = (v:unknown) => typeof v==='boolean';
 const color = (v:unknown) => typeof v==='string'&&/^#[\da-f]{6}$/i.test(v);
 const object = (v:unknown) => typeof v==='object'&&v!==null&&!Array.isArray(v);
-function assertReversal(r:NonNullable<Clip['reversal']>,ids:Set<string>,mediaId:string|undefined){
-  if(!object(r)||!id(r.sourceMediaId)||!ids.has(r.sourceMediaId)||!id(r.derivedMediaId)||!ids.has(r.derivedMediaId)||r.sourceMediaId===r.derivedMediaId||!finite(r.sourceIn,0,864000)||!finite(r.sourceDuration,.001,86400)||r.sourceIn+r.sourceDuration>864000||mediaId!==r.derivedMediaId)throw new Error('잘못된 역재생 원본 연결입니다.');
+function assertStabilization(s:NonNullable<Clip['stabilization']>,ids:Set<string>){
+  const o=s?.options;
+  if(!object(s)||!id(s.sourceMediaId)||!ids.has(s.sourceMediaId)||!finite(s.sourceIn,0,864000)||!object(o)||(o.crop!==undefined&&!['auto','black'].includes(o.crop))||(o.smoothing!==undefined&&(!finite(o.smoothing,0,120)||!Number.isInteger(o.smoothing)))||(o.accuracy!==undefined&&(!finite(o.accuracy,5,15)||!Number.isInteger(o.accuracy)))||(o.shakiness!==undefined&&(!finite(o.shakiness,1,10)||!Number.isInteger(o.shakiness)))||(o.zoom!==undefined&&!finite(o.zoom,0,20)))throw new Error('잘못된 흔들림 보정 설정입니다.');
+}
+function assertReversal(r:NonNullable<Clip['reversal']>,ids:Set<string>,mediaId:string|undefined,stabilization:Clip['stabilization']){
+  if(!object(r)||!id(r.sourceMediaId)||!ids.has(r.sourceMediaId)||!id(r.derivedMediaId)||!ids.has(r.derivedMediaId)||r.sourceMediaId===r.derivedMediaId||!finite(r.sourceIn,0,864000)||!finite(r.sourceDuration,.001,86400)||r.sourceIn+r.sourceDuration>864000||(stabilization?stabilization.sourceMediaId:mediaId)!==r.derivedMediaId)throw new Error('잘못된 역재생 원본 연결입니다.');
+  if(r.priorStabilization!==undefined)assertStabilization(r.priorStabilization,ids);
 }
 export function assertMedia(value:unknown):asserts value is MediaAsset {
   const m=value as MediaAsset;
@@ -62,10 +68,27 @@ export function assertProject(value:unknown):asserts value is Project {
       if(c.captionWords!==undefined){assertCaptionWords(c.text,c.captionWords,0,c.duration);captionWords+=c.captionWords.length;if(captionWords>MAX_PROJECT_CAPTION_WORDS)throw new Error('프로젝트의 자막 단어가 너무 많습니다.');}
       if(c.captionStyle!==undefined){try{assertCaptionStyle(c.captionStyle);}catch{throw new Error(`'${String(c.name).slice(0,30)}' 자막의 스타일 값이 올바르지 않아 저장할 수 없습니다. 글꼴과 굵기를 다시 고르거나 Ctrl+Z로 되돌리세요.`);}if(c.captionStyle.font!=='noto-sans-kr'&&p.version<10)throw new Error(`${c.captionStyle.font==='reatic'?'리틱체':'Gmarket Sans'} 자막은 프로젝트 형식 10 이상이 필요합니다.`);}
     }
+    if(c.stabilization!==undefined){if(p.version<2)throw new Error('흔들림 보정에는 프로젝트 형식 2 이상이 필요합니다.');assertStabilization(c.stabilization,ids);}
     if(c.reversal!==undefined){
       const r=c.reversal;
       if(p.version<7||c.text!==undefined)throw new Error('잘못된 역재생 원본 연결입니다.');
-      assertReversal(r,ids,c.mediaId);
+      assertReversal(r,ids,c.mediaId,c.stabilization);
+    }
+    if(c.cutout!==undefined){
+      const s=c.cutout,base=c.reversal?(c.reversal.priorStabilization?.sourceMediaId??c.reversal.sourceMediaId):(c.stabilization?.sourceMediaId??c.mediaId);
+      if(p.version<9||c.text!==undefined||!object(s)||!id(s.sourceMediaId)||!ids.has(s.sourceMediaId)||!id(s.derivedMediaId)||!ids.has(s.derivedMediaId)||s.sourceMediaId===s.derivedMediaId||base!==s.derivedMediaId||!finite(s.sourceIn,0,864000)||!finite(s.sourceDuration,.001,86400)||s.sourceIn+s.sourceDuration>864000||!['portrait','fullbody','precision'].includes(s.quality)||p.media.find(m=>m.id===s.sourceMediaId)?.kind!=='video'||p.media.find(m=>m.id===s.derivedMediaId)?.kind!=='video')throw new Error('잘못된 배경 제거 원본 연결입니다.');
+      if(s.priorStabilization!==undefined)assertStabilization(s.priorStabilization,ids);
+      if(s.priorReversal!==undefined)assertReversal(s.priorReversal,ids,s.sourceMediaId,s.priorStabilization);
+      if([s.priorStabilization?.sourceMediaId,s.priorReversal?.sourceMediaId,s.priorReversal?.derivedMediaId,s.priorReversal?.priorStabilization?.sourceMediaId].includes(s.derivedMediaId))throw new Error('배경 제거 원본 연결이 순환합니다.');
+    }
+    if(c.enhancement!==undefined){
+      const s=c.enhancement,r=c.cutout?.priorReversal??(!c.cutout?c.reversal:undefined),stabilization=c.cutout?c.cutout.priorStabilization:c.stabilization;
+      const base=r?(r.priorStabilization?.sourceMediaId??r.sourceMediaId):(stabilization?.sourceMediaId??c.cutout?.sourceMediaId??c.mediaId);
+      const source=p.media.find(m=>m.id===s?.sourceMediaId),derived=p.media.find(m=>m.id===s?.derivedMediaId);
+      if(p.version<10||c.text!==undefined||!object(s)||!id(s.sourceMediaId)||!id(s.derivedMediaId)||s.sourceMediaId===s.derivedMediaId||base!==s.derivedMediaId||!finite(s.sourceIn,0,864000)||!finite(s.sourceDuration,.001,86400)||s.sourceIn+s.sourceDuration>(source?.duration??0)+.002||![2,4].includes(s.scale)||source?.kind!=='video'||source.hasAlpha||derived?.kind!=='video'||derived.hasAlpha)throw new Error('잘못된 화질 향상 원본 연결입니다.');
+      if(s.priorStabilization!==undefined)assertStabilization(s.priorStabilization,ids);
+      if(s.priorReversal!==undefined)assertReversal(s.priorReversal,ids,s.sourceMediaId,s.priorStabilization);
+      if([s.priorStabilization?.sourceMediaId,s.priorReversal?.sourceMediaId,s.priorReversal?.derivedMediaId,s.priorReversal?.priorStabilization?.sourceMediaId].includes(s.derivedMediaId))throw new Error('화질 향상 원본 연결이 순환합니다.');
     }
     if(c.crop!==undefined){const r=c.crop;if(!object(r)||![r.left,r.top,r.right,r.bottom].every(v=>finite(v,0,.98))||r.left+r.right>.98||r.top+r.bottom>.98)throw new Error('잘못된 자르기 영역입니다.');}
     if(c.chromaKey!==undefined){const k=c.chromaKey;if(!object(k)||!bool(k.enabled)||!color(k.color)||!finite(k.similarity,0,1)||!finite(k.smoothness,.001,1))throw new Error('잘못된 크로마키 설정입니다.');}
@@ -75,5 +98,5 @@ export function assertProject(value:unknown):asserts value is Project {
     if(c.compound!==undefined)assertCompound(p,c.compound,ids);
     clips.add(c.id);
   }
-  assertTransitions(p);assertProjectFiles(p);
+  assertTransitions(p);assertProjectMotion(p);assertProjectFiles(p);
 }

@@ -31,13 +31,16 @@ AI에 화면 조작을 맡길 때는 [AI·Computer Use 안내](docs/AI_GUIDE.md)
 - 전환, 자르기, 색상 프리셋과 밝기·대비·채도·블러
 - Whisper 자동 자막, 음성 싱크 맞추기·자막 나누기/합치기, 글자별 글꼴·크기·색, SRT/VTT 가져오기, Noto Sans KR·Gmarket Sans와 로컬 리틱체
 - 오디오 볼륨·페이드·음량 맞추기·오디오 분리, 파형과 평균 음량 표시
+- 인물 배경 제거, 객체 추적, 흔들림 보정, 선택형 2×·4× AI 화질 향상
 - GPU 미리보기, 지원되는 GPU 인코더 출력, 프로젝트 모아 저장·복구
+
+AI 화질 향상은 NVIDIA/CUDA가 필요합니다. 1.11에서 RTX 4080 SUPER 16GB·RAM 32GB로 검사한 15프레임은 52.8–100.1초가 걸렸습니다. 모델 준비를 포함한 짧은 720p·1080p 표본이며, 4K AI 출력과 장시간 처리 성능은 미검증입니다. [AI 사용 조건](docs/QUICKSTART.md#ai-화질-향상)
 
 리틱체를 쓰려면 [공식 사이트](https://www.reaticindustry.com/reaticfont)에서 받아 `TTF/REATIC/REATIC-Regular.ttf`와 `TTF/REATIC/REATIC-Bold.ttf`(기본 너비, 400·700)를 Windows에 설치한 뒤 앱을 다시 실행하세요. 글꼴 파일은 앱에 포함하지 않으며 자동으로 내려받지 않습니다. 필요한 리틱체가 없으면 경고하고 해당 자막의 출력을 막습니다. 리틱체를 쓴 프로젝트는 SLU Studio 1.15.1 이상이 필요합니다. [설치 안내](docs/QUICKSTART.md#리틱체-설치)
 
 ## 문서와 검증 범위
 
-Windows 코드 서명이 없습니다. 대화식 설치 절차와 다른 PC의 호환성은 아직 검증하지 않았습니다. 1.15에서는 기존 편집 조작·실행 취소·저장·미디어 처리 오류를 수정하고 출력 성능을 측정했습니다.
+Windows 코드 서명이 없습니다. 대화식 설치 절차와 다른 PC의 호환성은 아직 검증하지 않았습니다. 1.15에서는 기존 편집 조작·실행 취소·저장·미디어 처리 오류를 수정하고 출력 성능을 측정했습니다. 자연 영상의 AI 품질·속도 수치는 1.11 기록입니다.
 
 - [빠른 시작](docs/QUICKSTART.md)
 - [전체 사용설명서 다운로드](https://github.com/sssslu/sluVideoEditor/releases/download/v1.18.1/SLU-Studio-1.18.1-guide.html)

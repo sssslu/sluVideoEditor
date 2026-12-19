@@ -24,7 +24,7 @@ export function normalizeReverseOptions(options:ReverseOptions,duration:number):
 
 function videoPlan(video:Stream){
   const pixel=video.pix_fmt||'';
-  // Cutouts made by earlier versions are square-pixel, unrotated, full-range sRGB FFV1.
+  // Generated cutouts are square-pixel, unrotated, full-range sRGB FFV1.
   // Reordering these bytes must not pass through H264/YUV or lose alpha.
   // MOV may omit color tags on FFV1. Untagged 8-bit RGB follows the editor's
   // established SDR interpretation; explicitly different/HDR tags stay out.

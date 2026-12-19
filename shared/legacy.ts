@@ -1,18 +1,12 @@
 /** Features that are no longer part of the editor are taken out of a parsed project file before
  * validation, so nothing here assumes the file's shape.
- * Object tracking, stabilization, background removal and AI enhancement: a clip processed by one
- * of them already plays its processed file, so its picture stays; what goes is the link back to
- * its original, and motion that followed a tracked object.
  * Timeline markers and track solo: dropped, so every track plays as its hide and mute buttons say.
- * Colour tables no clip uses: dropped, as there is no longer a panel to remove them in. */
+ * Colour tables no clip uses: dropped, as there is no longer a panel to remove them in.
+ * Tracking, stabilization, background removal and enhancement are features again: their records stay. */
 export function dropRemovedFeatures<T>(value:T):T {
   if(!record(value))return value;
   const project:Record<string,unknown>={...value};
-  delete project.motionPaths;delete project.markers;
-  if(Array.isArray(project.fileReferences)){
-    const kept=project.fileReferences.filter(reference=>!record(reference)||reference.kind!=='tracking');
-    if(kept.length)project.fileReferences=kept;else delete project.fileReferences;
-  }
+  delete project.markers;
   if(Array.isArray(project.tracks))project.tracks=tracks(project.tracks);
   project.clips=clips(project.clips,0);
   if(Array.isArray(project.colorLuts)){
@@ -26,23 +20,14 @@ const tracks=(list:unknown[]):unknown[]=>list.map(item=>{
   if(!record(item)||!('solo' in item))return item;
   const track:Record<string,unknown>={...item};delete track.solo;return track;
 });
+/** The tracks kept inside combined clips carried solo too. */
 function clips(list:unknown,depth:number):unknown {
   if(!Array.isArray(list)||depth>8)return list;
   return list.map(item=>{
-    if(!record(item))return item;
-    const clip:Record<string,unknown>={...item};
-    for(const key of ['motionBinding','stabilization','cutout','enhancement'])delete clip[key];
-    if(record(clip.reversal)){
-      const reversal:Record<string,unknown>={...clip.reversal};delete reversal.priorStabilization;
-      // A reversal that later processing was stacked on can no longer be undone either.
-      if(reversal.derivedMediaId===clip.mediaId)clip.reversal=reversal;else delete clip.reversal;
-    }
-    if(record(clip.compound)){
-      const compound:Record<string,unknown>={...clip.compound,clips:clips(clip.compound.clips,depth+1)};
-      if(Array.isArray(compound.tracks))compound.tracks=tracks(compound.tracks);
-      clip.compound=compound;
-    }
-    return clip;
+    if(!record(item)||!record(item.compound))return item;
+    const compound:Record<string,unknown>={...item.compound,clips:clips(item.compound.clips,depth+1)};
+    if(Array.isArray(compound.tracks))compound.tracks=tracks(compound.tracks);
+    return {...item,compound};
   });
 }
 /** The colour tables that clips, and the clips inside combined clips, refer to. */

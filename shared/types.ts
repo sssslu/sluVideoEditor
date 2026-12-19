@@ -1,5 +1,7 @@
+import type {TrackingOptions,MotionAnalysis,MotionSample,MotionBinding,TrackingStill} from './tracking';
 import type {ProjectFileReference} from './project-files';
 export type MediaKind = 'video' | 'audio' | 'image';
+export type CutoutQuality = 'portrait' | 'fullbody' | 'precision';
 /** Source-relative editing/export time and the original browser decoder clock.
  * Optional for legacy projects; refreshed from the original file on opening. */
 export interface MediaTiming {version:1;origin:number;previewOffset:number}
@@ -50,28 +52,43 @@ export interface Clip {
   textRuns?:TextRun[];
   colorGrade?:ColorGrade;
   audioEQ?:AudioEQ;
+  motionBinding?:MotionBinding;
   /** Original effect envelope retained when splitting/trimming a clip. */
   sourceClipOffset?:number; sourceClipDuration?:number;
   crop?:Crop; chromaKey?:ChromaKey; mask?:ClipMask; speedCurve?:SpeedPoint[];
-  reversal?:{sourceMediaId:string;sourceIn:number;sourceDuration:number;derivedMediaId:string};
+  stabilization?:{sourceMediaId:string;sourceIn:number;options:Omit<StabilizationOptions,'start'|'duration'>};
+  reversal?:{sourceMediaId:string;sourceIn:number;sourceDuration:number;derivedMediaId:string;priorStabilization?:Clip['stabilization']};
+  cutout?:{sourceMediaId:string;sourceIn:number;sourceDuration:number;derivedMediaId:string;quality:CutoutQuality;priorStabilization?:Clip['stabilization'];priorReversal?:Clip['reversal']};
+  enhancement?:{sourceMediaId:string;sourceIn:number;sourceDuration:number;derivedMediaId:string;scale:2|4;priorStabilization?:Clip['stabilization'];priorReversal?:Clip['reversal']};
   /** A clip rendered from other clips ("합치기"). Keeps those clips, at their original
    * timeline positions, with their tracks and transitions so they can be restored. */
   compound?:ClipCompound;
 }
 export interface ClipCompound {derivedMediaId:string;start:number;clips:Clip[];tracks:Track[];transitions?:Transition[]}
 export interface Transition {id:string;fromClipId:string;toClipId:string;kind:'dissolve'|'wipe'|'slide'|'zoom';durationFrames:number;easing?:Easing;direction?:'left'|'right'|'up'|'down';audio?:'linear'|'equal-power'|'none'}
-export interface Project { version:1|2|3|4|5|6|7|8|9|10; id:string; name:string; width:number; height:number; fps:number; background:string; media:MediaAsset[]; tracks:Track[]; clips:Clip[]; updatedAt:string; transitions?:Transition[];colorLuts?:ColorLut[];fileReferences?:ProjectFileReference[] }
+export interface Project { version:1|2|3|4|5|6|7|8|9|10; id:string; name:string; width:number; height:number; fps:number; background:string; media:MediaAsset[]; tracks:Track[]; clips:Clip[]; updatedAt:string; transitions?:Transition[];colorLuts?:ColorLut[];motionPaths?:MotionAnalysis[];fileReferences?:ProjectFileReference[] }
 export interface SubtitleCue { start:number; end:number; text:string;words?:CaptionWord[] }
 /** One recognized word on the project timeline (seconds). */
 export interface SpeechWord {start:number;end:number;text:string}
 export type SpeechModelId='base'|'small'|'turbo';
 export interface SpeechOptions {model?:SpeechModelId;device?:'auto'|'cpu'|'cuda';start?:number;duration?:number;maxChars?:number;maxDuration?:number}
+export interface StabilizationOptions {start?:number;duration?:number;smoothing?:number;accuracy?:number;shakiness?:number;crop?:'auto'|'black';zoom?:number}
+export interface PersonCutoutOptions {start:number;duration:number;device?:'auto'|'cpu'|'gpu';quality?:CutoutQuality}
+export interface EnhancementOptions {start:number;duration:number;scale:2|4;preview?:boolean}
+export interface EnhancementRequest {width:number;height:number;scale:2|4}
+export interface EnhancementHardware {
+  deviceSupported:boolean;canRun:boolean;message?:string;gpu?:string;gpuUuid?:string;
+  vramTotalBytes?:number;vramAvailableBytes?:number;vramBudgetBytes?:number;
+  ramTotalBytes?:number;ramAvailableBytes?:number;commitAvailableBytes?:number;
+  requiredVramBytes?:number;requiredRamBytes?:number;requiredCommitBytes?:number;
+}
+export interface EnhancementInfo extends EnhancementHardware {installed:boolean;downloadBytes:number;model:string}
 export interface ReverseOptions {start?:number;duration?:number}
 export interface ExportSettings { width:number; height:number; fps:number; format:'mov'|'mp4'|'webm'|'gif'|'wav'; codec:'h264'|'hevc'|'av1'; encoder:'auto'|'cpu'|'nvenc'|'qsv'|'amf'; quality:'draft'|'standard'|'high'; outputPath?:string; transitionProcessing?:'auto'|'cpu';
   /** Internal render of combined clips: transparent FFV1 video and 32-bit float PCM, no limiter. */
   intermediate?:boolean }
-export type JobType = 'export'|'combine'|'proxy'|'transcribe'|'model'|'range'|'freeze'|'reverse'|'collect'|'loudness'|'caption-sync';
-export interface JobEvent { id:string; type:JobType; status:'running'|'complete'|'error'|'cancelled'; progress:number; message:string; path?:string; media?:MediaAsset; cues?:SubtitleCue[];words?:SpeechWord[];loudness?:import('./loudness').LoudnessResult }
+export type JobType = 'export'|'combine'|'proxy'|'transcribe'|'model'|'stabilize'|'range'|'freeze'|'reverse'|'track'|'collect'|'relink'|'cutout'|'enhance'|'enhancement-install'|'loudness'|'caption-sync';
+export interface JobEvent { id:string; type:JobType; status:'running'|'complete'|'error'|'cancelled'; progress:number; message:string; path?:string; media?:MediaAsset; cues?:SubtitleCue[];words?:SpeechWord[];tracking?:MotionAnalysis;trackingReconnect?:import('./tracking-reconnect').TrackingReconnectResult;preview?:boolean;loudness?:import('./loudness').LoudnessResult }
 export interface SystemInfo { version:string; ffmpegVersion:string; gpu:string; encoders:string[]; hardwareAcceleration:boolean; modelReady:boolean; modelDirectory:string; cacheDirectory:string; speechModels?:{id:SpeechModelId;name:string;bytes:number;installed:boolean}[];speechCuda?:boolean }
 export type PreviewStatusEvent = {media:Pick<MediaAsset,'id'|'path'|'sourceRevision'>;attemptId:string}&(
   {status:'preparing'}|{status:'failed';message:string}
@@ -94,12 +111,23 @@ export interface StudioAPI {
   exportProject(project:Project,settings:ExportSettings):Promise<{jobId:string;path:string}|null>;
   cancelJob(id:string):Promise<void>;
   generateProxy(media:MediaAsset):Promise<{jobId:string}>;
+  stabilizeMedia(media:MediaAsset,options:StabilizationOptions):Promise<{jobId:string}>;
   freezeFrame(media:MediaAsset,time:number):Promise<{jobId:string}>;
   reverseMedia(media:MediaAsset,options:ReverseOptions):Promise<{jobId:string}>;
   combineClips(project:Project,clipIds:string[]):Promise<{jobId:string}>;
   matchLoudness(project:Project,clipIds:string[]):Promise<{jobId:string}>;
   /** Detailed peaks and loudness of a source's audio (see shared/audio-profile.ts); null when it has none or cannot be read. */
   audioProfile(media:MediaAsset):Promise<{peaks:Uint8Array;power:Float32Array}|null>;
+  removePersonBackground(media:MediaAsset,options:PersonCutoutOptions):Promise<{jobId:string}>;
+  enhancementInfo(request?:EnhancementRequest):Promise<EnhancementInfo>;
+  installEnhancementEngine():Promise<{jobId:string}>;
+  enhanceMedia(media:MediaAsset,options:EnhancementOptions):Promise<{jobId:string}>;
+  discardEnhancementPreview(mediaId:string):Promise<void>;
+  trackMedia(media:MediaAsset,options:TrackingOptions):Promise<{jobId:string}>;
+  trackingStill(requestId:string,media:MediaAsset,time:number,maxDimension?:number):Promise<TrackingStill>;
+  cancelTrackingStill(requestId:string):Promise<void>;
+  readTrackingPath(path:string,time:number,limit?:number):Promise<{metadata:MotionAnalysis;startIndex:number;samples:MotionSample[];nextIndex?:number}>;
+  reconnectTracking(project:Project,analysisId:string):Promise<{jobId:string}|null>;
   analyzeVideoRange(media:MediaAsset):Promise<MediaAsset>;
   transcribe(media:MediaAsset,language:string,options?:SpeechOptions):Promise<{jobId:string}>;
   /** Recognizes the timeline's mixed audio between start and end; the job returns words in timeline time. */

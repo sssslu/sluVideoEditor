@@ -1,4 +1,5 @@
 import {version as buildVersion} from '../package.json';
+import {copyMotionBindings,splitMotionSources} from '../shared/motion';
 import {captureClipClipboard,pasteClipClipboard,type ClipClipboard} from './clip-clipboard';
 import {combinationSignature} from './combine-snapshot';
 import {loudnessSelection,loudnessSignature,applyLoudnessResult,loudnessSummary} from '../shared/loudness';
@@ -11,8 +12,9 @@ import { Activity, ArrowUpRight, Check, ChevronDown, FilePlus2, FolderOpen, Keyb
 import type { Clip, ExportSettings, JobEvent, MediaAsset, Project, SystemInfo, Track,SpeechModelId,SpeechOptions,PreviewStatusEvent } from '../shared/types';
 import {previewProxyPath,previewSourceKey} from '../shared/media-clock';
 import { DEFAULT_PROJECT_NAME, dragTogether, editPeers, keyframeBase, newClip, startingProject, projectDuration, splitClip, uid } from '../shared/project';
-import {clipSourceSpan} from '../shared/speed';
-import {applyReversal,restoreReversal,reversalSource,clipMediaIds,sameSourceInterval,sourceCuesToTimeline} from '../shared/processing';
+import {clipSourceSpan,clipSourceTime} from '../shared/speed';
+import {applyEnhancement,restoreEnhancement,enhancementSource,applyCutout,restoreCutout,cutoutSource,applyReversal,restoreReversal,reversalSource,clipMediaIds,applyStabilization,restoreStabilization,sameSourceInterval,sourceCuesToTimeline,stabilizationSource} from '../shared/processing';
+import type {StabilizationOptions,PersonCutoutOptions} from '../shared/types';
 import type {Transition} from '../shared/types';
 import {compileTransitions,transitionBounds} from '../shared/transitions';
 import {copyTransitions} from '../shared/transition-edits';
@@ -24,13 +26,20 @@ import SourceMonitor from './SourceMonitor';
 import {frameTime,insertClip,boundedNudgeDelta,settleOverlaps,pruneEmptiedTracks} from './timeline-model';
 import Timeline from './Timeline';
 import Inspector from './Inspector';
+import CutoutDialog from './CutoutDialog';
+import EnhancementDialog from './EnhancementDialog';
+import StabilizationDialog from './StabilizationDialog';
 import FreezeDialog from './FreezeDialog';
+import TrackingDialog from './TrackingDialog';
+import {planTracking,validateTrackingTarget,applyTracking,detachMotion,type TrackingApply} from './tracking-edits';
+import {bindingTime} from '../shared/motion';
+import {planTrackingReconnect,applyTrackingReconnect,type TrackingReconnectTarget} from '../shared/tracking-reconnect';
 import {planFreeze,insertFreeze} from './freeze';
 import Library, {type LibraryTab} from './Library';
 import { ExportDialog, JobsPanel, Modal, ShortcutDialog, TranscribeDialog } from './Dialogs';
 
 interface Toast {id:number;text:string;kind:'info'|'error';previewSource?:string;previewPath?:string}
-interface EditorJobContext {projectId:string;session:number;loudness?:{ids:string[];signature:string};combine?:{plan:CombinePlan;clips:Clip[];signature:string};source?:MediaAsset;clipMedia?:MediaAsset;clip?:Clip;freeze?:{at:number;duration:number};reverse?:boolean;captionSync?:{texts:Record<string,string>}}
+interface EditorJobContext {projectId:string;session:number;loudness?:{ids:string[];signature:string};combine?:{plan:CombinePlan;clips:Clip[];signature:string};source?:MediaAsset;clipMedia?:MediaAsset;clip?:Clip;stabilize?:{source:MediaAsset;start:number;options:StabilizationOptions};freeze?:{at:number;duration:number};reverse?:boolean;cutout?:Pick<PersonCutoutOptions,'quality'>;enhancement?:{scale:2|4};reconnect?:TrackingReconnectTarget;captionSync?:{texts:Record<string,string>}}
 const matchesMediaSource=(project:Project,source:MediaAsset|undefined)=>{if(!source)return true;const current=project.media.find(m=>m.id===source.id);return !!current&&current.path===source.path&&current.sourceRevision===source.sourceRevision;};
 const editSnapshot=(p:Project)=>JSON.stringify({...p,updatedAt:undefined,media:p.media.map(m=>({id:m.id,path:m.path,name:m.name,sourceRevision:m.sourceRevision}))});
 /** The message for a toast: the first line only (processing errors carry the tool's log after it). */
@@ -71,11 +80,17 @@ export default function App() {
   const [selectedTransitionId,setSelectedTransitionId]=useState<string>(),[transitionBusy,setTransitionBusy]=useState(false);
   const setSelected=useCallback((ids:string[])=>{setSelectedState(ids);setSelectedTransitionId(undefined);},[]);
   const [system,setSystem]=useState<SystemInfo|null>(null),[projectPath,setProjectPath]=useState<string>(),[savedStamp,setSavedStamp]=useState(project.updatedAt);
-  const [modal,setModal]=useState<'export'|'transcribe'|'shortcuts'|'recoveries'|'freeze'|'caption-sync'|null>(null),[fileMenu,setFileMenu]=useState(false);
-  const handleJob=useRef<(event:JobEvent)=>void>(()=>{});
+  const [modal,setModal]=useState<'export'|'transcribe'|'shortcuts'|'recoveries'|'stabilize'|'freeze'|'track'|'cutout'|'enhance'|'caption-sync'|null>(null),[fileMenu,setFileMenu]=useState(false);
+  const [cutoutTarget,setCutoutTarget]=useState<({clip:Clip;session:number}&ReturnType<typeof cutoutSource>)|null>(null);
+  const cutoutStarting=useRef(new Set<string>());
+  const [enhancementTarget,setEnhancementTarget]=useState<({clip:Clip;session:number;previewStart:number}&ReturnType<typeof enhancementSource>)|null>(null);
+  const enhancementStarting=useRef(new Set<string>()),earlyEnhancementEvents=useRef(new Map<string,JobEvent>()),handleJob=useRef<(event:JobEvent)=>void>(()=>{});
   const [freezeTarget,setFreezeTarget]=useState<ReturnType<typeof planFreeze>|null>(null);
+  const [trackingTarget,setTrackingTarget]=useState<{target:ReturnType<typeof planTracking>;session:number;id:string}>();
+  const trackingDialogJobs=useRef(new Set<string>());
   const loudnessStarting=useRef(false),earlyLoudnessEvents=useRef(new Map<string,JobEvent>());
   const [loudnessPending,setLoudnessPending]=useState(false);
+  const reconnectPicker=useRef(false);const [reconnectStarting,setReconnectStarting]=useState(false);
   const [recoveries,setRecoveries]=useState<{id:string;name:string;updatedAt:string;clips:number;media:number}[]>([]);
   const [jobs,setJobs]=useState<JobEvent[]>([]),[jobsOpen,setJobsOpen]=useState(false),[toasts,setToasts]=useState<Toast[]>([]),[importing,setImporting]=useState(false);
   const [proxy,setProxy]=useState(()=>localStorage.getItem('slu-proxy')!=='false'),[ripple,setRipple]=useState(false),[zoom,setZoom]=useState(48),[quality,setQuality]=useState(()=>Number(localStorage.getItem('slu-preview-height'))||720);
@@ -86,6 +101,7 @@ export default function App() {
   const rangePanelTimers=useRef(new Map<string,number>());
   useEffect(()=>()=>{for(const timer of rangePanelTimers.current.values())window.clearTimeout(timer);rangePanelTimers.current.clear();},[]);
   const [transcribeTarget,setTranscribeTarget]=useState<{clip:Clip;media:MediaAsset}|null>(null);
+  const [stabilizeTarget,setStabilizeTarget]=useState<{clip:Clip;media:MediaAsset;start:number;duration:number}|null>(null);
   const appVersion=system?.version||buildVersion;
   useEffect(()=>{document.title=`SLU Studio v${appVersion}`;},[appVersion]);
   const dirty=project.updatedAt!==savedStamp,exporting=jobs.some(j=>j.type==='export'&&j.status==='running');
@@ -105,9 +121,10 @@ export default function App() {
   },[project.media]);
   const cut=useMemo(()=>selectedCut(project,selected),[project,selected]);
   const captionScope=useMemo(()=>captionTargets(project,selected),[project,selected]);
-  useEffect(()=>{if(history.transitionNotice){const {count}=history.transitionNotice;if(count)notify(`컷 또는 원본 구간이 바뀌어 전환 ${count}개를 해제했습니다.`);history.clearTransitionNotice();}},[history.transitionNotice,history.clearTransitionNotice,notify]);
+  useEffect(()=>{if(history.transitionNotice){const {count,enhancements}=history.transitionNotice,messages=[];if(count)messages.push(`컷 또는 원본 구간이 바뀌어 전환 ${count}개를 해제했습니다.`);if(enhancements)messages.push(`원본 구간이 바뀐 화질 향상 ${enhancements}개의 원본 복원 연결을 해제했습니다. 향상된 영상은 유지됩니다.`);if(messages.length)notify(messages.join(' '));history.clearTransitionNotice();}},[history.transitionNotice,history.clearTransitionNotice,notify]);
   useEffect(()=>{if(selectedTransitionId&&!project.transitions?.some(t=>t.id===selectedTransitionId))setSelectedTransitionId(undefined);},[project.transitions,selectedTransitionId]);
   const fail=useCallback((e:unknown)=>notify(humanError(e),'error'),[notify]);
+  useEffect(()=>{if(modal==='track'&&trackingTarget&&(trackingTarget.session!==projectSession.current||trackingTarget.target.projectId!==project.id))setModal(null);},[project,modal,trackingTarget]);
   const seek=useCallback((value:number)=>{setPlaying(false);setMonitorMode('timeline');timeRef.current=clamp(value,0,86400);setTime(timeRef.current);setSeekId(v=>v+1);},[]);
   const selectTransition=(id:string|null)=>{setSelectedState([]);setSelectedTransitionId(id||undefined);setPlaying(false);if(id){const t=current.current.transitions?.find(t=>t.id===id),clip=current.current.clips.find(c=>c.id===t?.toClipId);if(clip)seek(clip.start);}};
   const updateTransition=(id:string,patch:Partial<Transition>):boolean=>{try{const p=current.current,t=p.transitions?.find(t=>t.id===id),from=p.clips.find(c=>c.id===t?.fromClipId);if(!t||!from||p.tracks.find(track=>track.id===from.trackId)?.locked)return false;const allowed=Object.fromEntries(Object.entries(patch).filter(([key])=>['kind','durationFrames','easing','direction','audio'].includes(key)));const next={...p,transitions:p.transitions!.map(value=>value.id===id?{...value,...allowed}:value)};compileTransitions(next);change(next);return true;}catch(error){fail(error);return false;}};
@@ -217,9 +234,9 @@ export default function App() {
   const cutTargets=(p:Project,t:number)=>{const inside=p.clips.filter(c=>t>c.start+1e-9&&t<c.start+c.duration-1e-9),open=inside.filter(c=>!p.tracks.find(track=>track.id===c.trackId)?.locked),chosen=open.filter(c=>selected.includes(c.id));return {targets:chosen.length?chosen:open,locked:inside.length>0&&!open.length};};
   const split=()=>{
     const p=current.current,at=playheadFrame(),cut=cutTargets(p,at),targets=cut.targets;
-    const nextSelected:string[]=[];let count=0;
-    const clips=p.clips.flatMap(c=>{if(!targets.includes(c))return [c];const pieces=splitClip(c,at);if(!pieces)return [c];count++;nextSelected.push(pieces[1].id);return pieces;});
-    if(clips.length>10000){notify('프로젝트당 최대 10,000개 클립을 지원합니다.','error');return;}if(count){try{change({...p,clips});setSelected(nextSelected);}catch(e){fail(e);}}else notify(cut.locked?'잠긴 트랙의 클립입니다. 타임라인 왼쪽의 자물쇠를 풀면 고칠 수 있습니다.':'나눌 클립 위에 플레이헤드를 놓으세요. 클립의 맨 앞·맨 끝에서는 나눌 수 없습니다.');
+    const nextSelected:string[]=[],splits=new Map<string,Clip[]>();let count=0;
+    const clips=p.clips.flatMap(c=>{if(!targets.includes(c))return [c];const pieces=splitClip(c,at);if(!pieces)return [c];count++;splits.set(c.id,pieces);nextSelected.push(pieces[1].id);return pieces;});
+    if(clips.length>10000){notify('프로젝트당 최대 10,000개 클립을 지원합니다.','error');return;}if(count){try{change(splitMotionSources(p,clips,splits));setSelected(nextSelected);}catch(e){fail(e);}}else notify(cut.locked?'잠긴 트랙의 클립입니다. 타임라인 왼쪽의 자물쇠를 풀면 고칠 수 있습니다.':'나눌 클립 위에 플레이헤드를 놓으세요. 클립의 맨 앞·맨 끝에서는 나눌 수 없습니다.');
   };
   const remove=(useRipple=false)=>{
     const p=current.current,ids=new Set(selected),removed=p.clips.filter(c=>ids.has(c.id)&&!p.tracks.find(t=>t.id===c.trackId)?.locked);
@@ -231,7 +248,7 @@ export default function App() {
       const ranges=intervalsByTrack.get(c.trackId)||[];let lo=0,hi=ranges.length;while(lo<hi){const mid=(lo+hi)>>>1;if(ranges[mid][1]<=c.start+.0001)lo=mid+1;else hi=mid;}const shift=lo?ranges[lo-1][2]:0;return shift?{...c,start:Math.max(0,c.start-shift)}:c;
     });change(pruneEmptiedTracks(p,{...p,clips}));setSelected([]);
   };
-  const duplicate=()=>{try{const p=current.current,source=p.clips.filter(c=>selected.includes(c.id)&&!p.tracks.find(t=>t.id===c.trackId)?.locked);if(!source.length){if(p.clips.some(c=>selected.includes(c.id)))notify('잠긴 트랙의 클립입니다. 타임라인 왼쪽의 자물쇠를 풀면 고칠 수 있습니다.');return;}const span=Math.max(...source.map(c=>c.start+c.duration))-Math.min(...source.map(c=>c.start)),ids=new Map(source.map(c=>[c.id,uid()])),added=source.map(c=>({...structuredClone(c),id:ids.get(c.id)!,start:c.start+span}));if(added.length+p.clips.length>10000||added.some(c=>c.start+c.duration>86400)){notify('클립 수 또는 타임라인 길이 제한을 넘을 수 없습니다.','error');return;}change(settleOverlaps({...p,clips:[...p.clips,...added],transitions:[...(p.transitions||[]),...copyTransitions(p.transitions,ids,uid)]},added.map(c=>c.id)));setSelected(added.map(c=>c.id));}catch(error){fail(error);}};
+  const duplicate=()=>{try{const p=current.current,source=p.clips.filter(c=>selected.includes(c.id)&&!p.tracks.find(t=>t.id===c.trackId)?.locked);if(!source.length){if(p.clips.some(c=>selected.includes(c.id)))notify('잠긴 트랙의 클립입니다. 타임라인 왼쪽의 자물쇠를 풀면 고칠 수 있습니다.');return;}const span=Math.max(...source.map(c=>c.start+c.duration))-Math.min(...source.map(c=>c.start)),ids=new Map(source.map(c=>[c.id,uid()])),added=copyMotionBindings(p,source.map(c=>({...structuredClone(c),id:ids.get(c.id)!,start:c.start+span})),ids,span);if(added.length+p.clips.length>10000||added.some(c=>c.start+c.duration>86400)){notify('클립 수 또는 타임라인 길이 제한을 넘을 수 없습니다.','error');return;}change(settleOverlaps({...p,clips:[...p.clips,...added],transitions:[...(p.transitions||[]),...copyTransitions(p.transitions,ids,uid)]},added.map(c=>c.id)));setSelected(added.map(c=>c.id));}catch(error){fail(error);}};
   const copyClips=(verb='복사했습니다',onlyUnlocked=false):boolean=>{const captured=captureClipClipboard(current.current,selected,onlyUnlocked);if(!captured)return false;clipboard.current=captured;notify(`${captured.clips.length}개 클립을 ${verb}.`);return true;};
   const copy=()=>{copyClips();};
   const cutClips=()=>{if(copyClips('잘라냈습니다',true))remove(ripple);};
@@ -263,7 +280,7 @@ export default function App() {
     }
     if(!splits.size){notify(cut.locked?'잠긴 트랙의 클립입니다. 타임라인 왼쪽의 자물쇠를 풀면 고칠 수 있습니다.':'자를 클립 위에 플레이헤드를 놓으세요.');return;}
     const clips=p.clips.map(c=>{const kept=splits.get(c.id)?.[0];if(kept)return kept;const by=shifts.filter(s=>s.trackId===c.trackId&&c.start>=s.from-1e-6).reduce((sum,s)=>sum+s.by,0);return by?{...c,start:Math.max(0,c.start-by)}:c;});
-    try{change({...p,clips});if(side==='left'&&ripple)seek(Math.min(...[...splits.values()].map(([c])=>c.start)));}catch(error){fail(error);}
+    try{change(splitMotionSources(p,clips,splits));if(side==='left'&&ripple)seek(Math.min(...[...splits.values()].map(([c])=>c.start)));}catch(error){fail(error);}
   };
   /** ↑ / ↓: the previous or next clip boundary. */
   const editPoint=(direction:-1|1)=>{const p=current.current,t=timeRef.current,points=[0,projectDuration(p),...p.clips.flatMap(c=>[c.start,c.start+c.duration])];const target=direction<0?Math.max(...points.filter(x=>x<t-1e-6)):Math.min(...points.filter(x=>x>t+1e-6));if(Number.isFinite(target))seek(target);};
@@ -288,6 +305,43 @@ export default function App() {
   const startProxy=async(media?:MediaAsset)=>{const p=current.current,m=media?p.media.find(m=>m.id===media.id):p.media.find(m=>m.id===p.clips.find(c=>c.id===selected[0])?.mediaId);if(!m||m.kind!=='video')return;try{const context=captureJob(m),result=await window.studio.generateProxy(m);jobContexts.current.set(result.jobId,context);setJobsOpen(true);}catch(e){fail(e);}};
   // The clip the properties panel shows comes first; then any other selected clip with sound.
   const showTranscribe=()=>{const p=current.current,c=selected.map(id=>p.clips.find(v=>v.id===id)).find(v=>{const m=p.media.find(m=>m.id===v?.mediaId);return !!m&&(m.hasAudio||m.kind==='audio');}),media=p.media.find(m=>m.id===c?.mediaId);if(!c||!media||(!media.hasAudio&&media.kind!=='audio')){notify('먼저 음성이 있는 영상 또는 오디오 클립을 선택하세요.');return;}const voiced=selected.filter(id=>{const v=p.clips.find(x=>x.id===id),m=p.media.find(x=>x.id===v?.mediaId);return !!m&&(m.hasAudio||m.kind==='audio');}).length;if(voiced>1)notify(`선택한 클립 ${voiced}개 중 '${c.name}'의 자막만 만듭니다. 나머지는 하나씩 선택해 실행하세요.`);setTranscribeTarget({clip:c,media});setModal('transcribe');};
+  const showStabilize=()=>{try{const p=current.current,clip=p.clips.find(c=>c.id===selected[0]);if(!clip||p.tracks.find(t=>t.id===clip.trackId)?.locked)return;setStabilizeTarget({clip:structuredClone(clip),...stabilizationSource(p,clip)});setModal('stabilize');}catch(error){fail(error);}};
+  const showCutout=()=>{try{const p=current.current,clip=p.clips.find(c=>c.id===selected[0]);if(!clip||p.tracks.find(t=>t.id===clip.trackId)?.locked)return;setPlaying(false);setCutoutTarget({clip:structuredClone(clip),session:projectSession.current,...cutoutSource(p,clip)});setModal('cutout');}catch(error){fail(error);}};
+  const startCutout=async(options:Pick<PersonCutoutOptions,'device'|'quality'>)=>{
+    const target=cutoutTarget;if(!target||cutoutStarting.current.has(target.clip.id))return;
+    try{
+      const p=current.current,clip=p.clips.find(c=>c.id===target.clip.id);
+      if(target.session!==projectSession.current||!clip||!sameSourceInterval(clip,target.clip)||!matchesMediaSource(p,target.media)||p.tracks.find(t=>t.id===clip.trackId)?.locked)throw new Error('프로젝트 또는 클립이 변경되었습니다. 배경 제거를 다시 여세요.');
+      if([...jobContexts.current.values()].some(c=>c.cutout&&c.session===projectSession.current&&c.clip?.id===clip.id))return;
+      cutoutStarting.current.add(clip.id);const request=cutoutSource(p,clip),context={...captureJob(request.media,clip),cutout:{quality:options.quality??'portrait'}};
+      const result=await window.studio.removePersonBackground(request.media,{...options,start:request.start,duration:request.duration});jobContexts.current.set(result.jobId,context);
+      if(context.session===projectSession.current)setModal(null);setJobsOpen(true);
+    }catch(error){fail(error);}finally{cutoutStarting.current.delete(target.clip.id);}
+  };
+  const undoCutout=()=>{try{change(p=>({...p,clips:p.clips.map(c=>c.id===selected[0]&&!p.tracks.find(t=>t.id===c.trackId)?.locked?restoreCutout(c):c)}));}catch(error){fail(error);}};
+  const showEnhancement=(clipId=selected[0])=>{try{
+    const p=current.current,clip=p.clips.find(c=>c.id===clipId);if(!clip||p.tracks.find(t=>t.id===clip.trackId)?.locked)return;
+    const source=enhancementSource(p,clip);setSelected([clip.id]);setPlaying(false);setEnhancementTarget({clip:structuredClone(clip),session:projectSession.current,previewStart:clipSourceTime(clip,clamp(timeRef.current-clip.start,0,clip.duration)),...source});setModal('enhance');
+  }catch(error){fail(error);}};
+  const validateEnhancement=()=>{
+    const target=enhancementTarget,p=current.current,clip=p.clips.find(c=>c.id===target?.clip.id);
+    if(!target||target.session!==projectSession.current||!clip||!sameSourceInterval(clip,target.clip)||!matchesMediaSource(p,target.media)||p.tracks.find(t=>t.id===clip.trackId)?.locked)throw new Error('프로젝트 또는 클립이 변경되었습니다. 화질 향상을 다시 여세요.');
+    return clip;
+  };
+  const startEnhancement=async(scale:2|4)=>{
+    const clip=validateEnhancement();if(enhancementStarting.current.has(clip.id))return;
+    if([...jobContexts.current.values()].some(c=>c.enhancement&&c.session===projectSession.current&&c.clip?.id===clip.id))throw new Error('이 클립의 화질 향상이 진행 중입니다.');
+    enhancementStarting.current.add(clip.id);
+    try{
+      const request=enhancementSource(current.current,clip),context={...captureJob(request.media,clip),enhancement:{scale}};
+      const result=await window.studio.enhanceMedia(request.media,{start:request.start,duration:request.duration,scale});
+      jobContexts.current.set(result.jobId,context);
+      setJobsOpen(true);
+      const early=earlyEnhancementEvents.current.get(result.jobId);earlyEnhancementEvents.current.delete(result.jobId);
+      if(early)handleJob.current(early);
+    }finally{enhancementStarting.current.delete(clip.id);if(!enhancementStarting.current.size)earlyEnhancementEvents.current.clear();}
+  };
+  const undoEnhancement=()=>{try{change(p=>({...p,clips:p.clips.map(c=>c.id===selected[0]&&!p.tracks.find(t=>t.id===c.trackId)?.locked?restoreEnhancement(c):c)}));}catch(error){fail(error);}};
   const showFreeze=()=>{try{const p=current.current,target=planFreeze(p,selected[0],frameTime(timeRef.current,p.fps),Math.round(3*p.fps)/p.fps);setPlaying(false);seek(target.at);setFreezeTarget(structuredClone(target));setModal('freeze');}catch(error){fail(error);}};
   const startCombine=async()=>{try{const p=current.current,plan=planCombination(p,selected),clips=structuredClone(p.clips.filter(c=>plan.ids.includes(c.id))),signature=combinationSignature(p,plan.ids);setPlaying(false);const context={...captureJob(),combine:{plan,clips,signature}},result=await window.studio.combineClips(p,plan.ids);jobContexts.current.set(result.jobId,context);setJobsOpen(true);}catch(error){fail(error);}};
   const uncombine=(clipId=selected[0])=>{try{const result=uncombineClip(current.current,clipId);change(settleOverlaps(result.project,result.ids));setSelected(result.ids);notify('합친 클립을 원래 클립으로 풀었습니다.');}catch(error){fail(error);}};
@@ -313,6 +367,8 @@ export default function App() {
   }catch(error){fail(error);}finally{reverseStarting.current.delete(clip.id);}};
   const undoReversal=()=>{try{change(p=>({...p,clips:p.clips.map(c=>c.id===selected[0]&&!p.tracks.find(t=>t.id===c.trackId)?.locked?restoreReversal(c):c)}));}catch(error){fail(error);}};
   const startFreeze=async(duration:number)=>{if(!freezeTarget)return;try{const target=freezeTarget,p=current.current,live=p.clips.find(c=>c.id===target.clip.id);if(JSON.stringify(live)!==JSON.stringify(target.clip))throw new Error('클립이 변경되었습니다. 정지 프레임을 다시 선택하세요.');const plan=planFreeze(p,target.clip.id,target.at,duration),context={...captureJob(plan.media,plan.clip),freeze:{at:plan.at,duration:plan.duration}},result=await window.studio.freezeFrame(plan.media,plan.sourceTime);jobContexts.current.set(result.jobId,context);if(context.session===projectSession.current)setModal(null);setJobsOpen(true);}catch(error){fail(error);}};
+  const startStabilize=async(options:StabilizationOptions)=>{if(!stabilizeTarget)return;try{const target=stabilizeTarget,context={...captureJob(target.media,target.clip),stabilize:{source:structuredClone(target.media),start:target.start,options}},result=await window.studio.stabilizeMedia(target.media,{...options,start:target.start,duration:target.duration});jobContexts.current.set(result.jobId,context);if(context.session===projectSession.current)setModal(null);setJobsOpen(true);}catch(error){fail(error);}};
+  const undoStabilization=()=>change(p=>({...p,clips:p.clips.map(c=>c.id===selected[0]&&!p.tracks.find(t=>t.id===c.trackId)?.locked?restoreStabilization(c):c)}));
   const installModel=async(model:SpeechModelId='base')=>{if(system?.speechModels?.some(m=>m.id===model&&m.installed)||(model==='base'&&system?.modelReady)){refreshSystem();notify('설치된 모델입니다.');return;}try{const result=await window.studio.installModel(model);setJobsOpen(true);return result;}catch(e){fail(e);}};
   const installSpeechEngine=async()=>{try{await window.studio.installSpeechEngine();setJobsOpen(true);}catch(e){fail(e);}};
   const startTranscribe=async(language:string,options:SpeechOptions)=>{if(!transcribeTarget)return;try{const {clip,media}=transcribeTarget,context=captureJob(media,clip),result=await window.studio.transcribe(media,language,{...options,start:clip.in,duration:Math.min(clipSourceSpan(clip),media.duration-clip.in)});jobContexts.current.set(result.jobId,context);if(context.session===projectSession.current)setModal(null);setJobsOpen(true);}catch(e){fail(e);}};
@@ -329,16 +385,19 @@ export default function App() {
   const mergeCaptions=(maxChars:number)=>{try{const p=current.current,result=mergeProjectCaptions(p,captionTargets(p,selected).map(c=>c.id),maxChars);if(result.project===p){notify('합칠 수 있는 이어진 자막이 없습니다. 간격(0.6초 이내)·최대 글자·같은 스타일을 확인하세요.');return;}change(result.project);setSelected([]);notify(`자막 ${result.before}개를 ${result.after}개로 합쳤습니다.`);}catch(e){fail(e);}};
   const startExport=async(settings:ExportSettings)=>{try{const context=captureJob(),result=await window.studio.exportProject(current.current,settings);if(result){jobContexts.current.set(result.jobId,context);if(context.session===projectSession.current)setModal(null);setJobsOpen(true);}}catch(e){fail(e);}};
   useEffect(()=>{const onJob=(event:JobEvent)=>{
+    if(event.type==='enhance'&&event.preview)return;
     if(event.status==='complete'&&event.media&&previewProxyPath(event.media)){mediaUpdates.current.set(event.media.path,event.media);previewReady(event.media);}
     setJobs(items=>{const index=items.findIndex(j=>j.id===event.id);if(index>=0)return items.map(j=>j.id===event.id?event:j);return [...items.slice(-19),event];});
     if(event.type==='range'){
       if(event.status==='running'&&!rangePanelTimers.current.has(event.id))rangePanelTimers.current.set(event.id,window.setTimeout(()=>{rangePanelTimers.current.set(event.id,0);setJobsOpen(true);},500));
       else if(event.status!=='running'){window.clearTimeout(rangePanelTimers.current.get(event.id));rangePanelTimers.current.delete(event.id);}
     }
+    if(event.type==='enhance'&&event.status!=='running'&&!jobContexts.current.has(event.id)&&enhancementStarting.current.size){earlyEnhancementEvents.current.set(event.id,event);return;}
     if(event.type==='loudness'&&event.status!=='running'&&!jobContexts.current.has(event.id)&&loudnessStarting.current){earlyLoudnessEvents.current.set(event.id,event);return;}
     if(event.status==='running'||handledJobs.current.has(event.id))return;handledJobs.current.add(event.id);
     const context=jobContexts.current.get(event.id);jobContexts.current.delete(event.id);
     if(event.type==='range')return;
+    if(event.type==='track'&&trackingDialogJobs.current.delete(event.id))return;
     if(event.status==='error'){notify(event.message,'error',event.type==='proxy'?context?.source:undefined);setJobsOpen(true);return;}
     if(event.status==='cancelled'){notify('작업을 취소했습니다.');return;}
     if(event.type==='loudness'){
@@ -350,8 +409,14 @@ export default function App() {
         if(next!==current.current)change(next);finish(loudnessSummary(event.loudness));
       }catch(error){finish(humanError(error),true);}return;
     }
+    if(event.type==='relink'){
+      if(!context?.reconnect||context.projectId!==current.current.id||context.session!==projectSession.current){notify('프로젝트가 변경되어 추적 파일 연결을 적용하지 않았습니다.','error');return;}
+      try{if(!event.trackingReconnect)throw new Error('복구한 추적 정보가 없습니다.');change(p=>applyTrackingReconnect(p,context.reconnect!,event.trackingReconnect!));setPlaying(false);setSeekId(n=>n+1);notify(event.message);}catch(error){fail(error);}return;
+    }
+    if(event.type==='track'){notify(event.message);return;}
     if(event.type==='collect'){notify(event.message);return;}
     if(event.type==='model'){refreshSystem();notify('음성 인식 모델이 준비되었습니다.');return;}
+    if(event.type==='enhancement-install'){notify('화질 향상 엔진이 준비되었습니다.');return;}
     if(event.type==='caption-sync'){
       if(!context?.captionSync||context.projectId!==current.current.id||context.session!==projectSession.current){notify('프로젝트가 바뀌어 자막 싱크를 적용하지 않았습니다.','error');return;}
       try{
@@ -361,7 +426,7 @@ export default function App() {
         notify(`자막 ${result.total}개 중 ${result.matched}개를 음성에 맞췄습니다.${result.total-result.matched?` 말소리를 찾지 못한 ${result.total-result.matched}개는 앞뒤 사이에 두었습니다.`:''}${result.blocked?` 다른 클립과 겹치는 ${result.blocked}개는 그대로 두었습니다.`:''}${!event.words?.length?' 인식된 음성이 없습니다.':''}`);
       }catch(error){fail(error);}return;
     }
-    const projectJob=['proxy','transcribe','freeze','reverse','combine'].includes(event.type);
+    const projectJob=['proxy','stabilize','transcribe','freeze','reverse','cutout','enhance','combine'].includes(event.type);
     if(projectJob&&(!context||context.projectId!==current.current.id||context.session!==projectSession.current||!matchesMediaSource(current.current,context.source)||!matchesMediaSource(current.current,context.clipMedia))){notify('작업이 완료되었지만 프로젝트 또는 원본이 변경되어 적용하지 않았습니다.','error');return;}
     if(context&&context.projectId===current.current.id&&context.session===projectSession.current){
       if(event.media){
@@ -373,13 +438,26 @@ export default function App() {
           const target=p.clips.find(c=>c.id===context.clip!.id);
           try{if(JSON.stringify(target)!==JSON.stringify(context.clip))throw new Error('처리 중 클립이 변경되었습니다.');const result=insertFreeze(p,context.clip.id,context.freeze.at,context.freeze.duration,m);change(result.project);setSelected([result.clip.id]);seek(result.clip.start);}
           catch(error){change({...p,media});notify(`${humanError(error)} 정지 프레임은 보관함에 추가했습니다.`);return;}
+        }else if(event.type==='enhance'&&context?.clip&&context.enhancement){
+          const target=p.clips.find(c=>c.id===context.clip!.id),canApply=target&&sameSourceInterval(target,context.clip)&&!p.tracks.find(t=>t.id===target.trackId)?.locked;
+          change({...p,media,clips:canApply?p.clips.map(c=>c.id===target.id?applyEnhancement(c,m,context.enhancement!.scale):c):p.clips});
+          if(!canApply){notify('작업 중에 클립이 바뀌었거나 잠겨 화질 향상 결과를 적용하지 못했습니다. 결과 파일은 미디어 탭에 있습니다.','error');return;}
+        }else if(event.type==='cutout'&&context?.clip&&context.cutout){
+          const target=p.clips.find(c=>c.id===context.clip!.id),canApply=target&&sameSourceInterval(target,context.clip)&&!p.tracks.find(t=>t.id===target.trackId)?.locked;
+          change({...p,media,clips:canApply?p.clips.map(c=>c.id===target.id?applyCutout(c,m,context.cutout!):c):p.clips});
+          if(!canApply){notify('작업 중에 클립이 바뀌었거나 잠겨 배경 제거 결과를 적용하지 못했습니다. 결과 파일은 미디어 탭에 있습니다.','error');return;}
         }else if(event.type==='combine'&&context?.combine){
-          try{if(combinationSignature(p,context.combine.plan.ids)!==context.combine.signature)throw new Error('합치는 동안 원본이나 합성 설정이 변경되었습니다.');const result=applyCombination({...p,media},context.combine.plan,context.combine.clips,m);change(pruneEmptiedTracks(p,result.project));setSelected([result.clip.id]);seek(result.clip.start);}
+          try{if(combinationSignature(p,context.combine.plan.ids)!==context.combine.signature)throw new Error('합치는 동안 원본·추적·합성 설정이 변경되었습니다.');const result=applyCombination({...p,media},context.combine.plan,context.combine.clips,m);change(pruneEmptiedTracks(p,result.project));setSelected([result.clip.id]);seek(result.clip.start);}
           catch(error){change({...p,media});notify(`${humanError(error)} 합친 결과는 보관함에 추가했습니다.`);return;}
         }else if(event.type==='reverse'&&context?.clip&&context.reverse){
           const target=p.clips.find(c=>c.id===context.clip!.id),canApply=target&&sameSourceInterval(target,context.clip)&&!p.tracks.find(t=>t.id===target.trackId)?.locked;
           change({...p,media,clips:canApply?p.clips.map(c=>c.id===target.id?applyReversal(c,m):c):p.clips});
           if(!canApply){notify('작업 중에 클립이 바뀌었거나 잠겨 역재생 결과를 적용하지 못했습니다. 결과 파일은 미디어 탭에 있습니다.','error');return;}
+        }else if(event.type==='stabilize'&&context?.clip&&context.stabilize){
+          const target=p.clips.find(c=>c.id===context.clip!.id),canApply=target&&sameSourceInterval(target,context.clip)&&!p.tracks.find(t=>t.id===target.trackId)?.locked;
+          const data=context.stabilize;
+          change({...p,media,clips:canApply?p.clips.map(c=>c.id===target.id?applyStabilization(c,m,data.source,data.start,data.options):c):p.clips});
+          if(!canApply){notify('작업 중에 클립이 바뀌었거나 잠겨 보정 결과를 적용하지 못했습니다. 결과 파일은 미디어 탭에 있습니다.','error');return;}
         }else change({...p,media},false);
       }
       if(event.cues&&context?.clip){try{
@@ -399,7 +477,7 @@ export default function App() {
         notify(replaced?`자막 ${clips.length}개를 만들고, 같은 구간에 있던 자동 자막 ${replaced}개를 바꿨습니다.`:`자막 ${clips.length}개를 만들었습니다.`);return;
       }catch(error){notify(humanError(error),'error');return;}}
     }
-    notify(event.type==='export'?(setJobsOpen(true),'영상 내보내기가 완료되었습니다.'):event.type==='proxy'?'미리보기 프록시를 만들었습니다.':event.type==='freeze'?'정지 프레임을 삽입했습니다.':event.type==='reverse'?'역재생을 적용했습니다.':event.type==='combine'?'선택한 클립을 하나로 합쳤습니다.':'자동 자막 생성이 완료되었습니다.');
+    notify(event.type==='enhance'?'화질 향상을 적용했습니다.':event.type==='cutout'?'배경 제거를 적용했습니다.':event.type==='export'?(setJobsOpen(true),'영상 내보내기가 완료되었습니다.'):event.type==='proxy'?'미리보기 프록시를 만들었습니다.':event.type==='stabilize'?'흔들림 보정이 완료되었습니다.':event.type==='freeze'?'정지 프레임을 삽입했습니다.':event.type==='reverse'?'역재생을 적용했습니다.':event.type==='combine'?'선택한 클립을 하나로 합쳤습니다.':'자동 자막 생성이 완료되었습니다.');
   };handleJob.current=onJob;return window.studio?.onJob(onJob);},[change,current,notify,refreshSystem,previewReady]);
 
   useEffect(()=>{
@@ -440,17 +518,30 @@ export default function App() {
   // The source check that runs by itself when a project opens is not worth a button once it is done.
   const running=jobs.filter(j=>j.status==='running').length,jobsToShow=jobsOpen||jobs.some(j=>j.type!=='range'||j.status!=='complete');
   const closeModal=useCallback(()=>setModal(null),[]);
+  const showTracking=()=>{try{const target=planTracking(current.current,selected[0],timeRef.current);setPlaying(false);setTrackingTarget({target,session:projectSession.current,id:uid()});setModal('track');}catch(e){fail(e);}};
+  const reconnectTracking=async()=>{
+    if(reconnectPicker.current)return;reconnectPicker.current=true;setReconnectStarting(true);
+    try{const p=current.current,target=planTrackingReconnect(p,selected[0]),context={...captureJob(p.media.find(m=>m.id===target.media.id)),reconnect:target},result=await window.studio.reconnectTracking(p,target.analysis.id);
+      if(result){jobContexts.current.set(result.jobId,context);if(context.session!==projectSession.current)void window.studio.cancelJob(result.jobId).catch(fail);else setJobsOpen(true);}
+    }catch(error){fail(error);}finally{reconnectPicker.current=false;setReconnectStarting(false);}
+  };
+  const validateTracking=()=>{if(!trackingTarget||trackingTarget.session!==projectSession.current)throw new Error('프로젝트가 변경되었습니다.');validateTrackingTarget(current.current,trackingTarget.target);};
+  const applyTrackingResult=async(value:TrackingApply)=>{validateTracking();const result=applyTracking(current.current,trackingTarget!.target,value);change(result.project);setSelected([result.clip.id]);seek(result.time);setModal(null);};
+  const removeTracking=async(reset=false)=>{const p=current.current,c=p.clips.find(c=>c.id===selected[0]),b=c?.motionBinding,a=p.motionPaths?.find(a=>a.id===b?.analysisId),session=projectSession.current;if(!c||!b||!a)return;const time=clamp(timeRef.current,c.start,c.start+c.duration-.000001);try{const sample=reset?undefined:(await window.studio.readTrackingPath(a.path,bindingTime(p,b,a,time),1)).samples[0];if(session!==projectSession.current||p.id!==current.current.id||JSON.stringify(current.current.clips.find(v=>v.id===c.id))!==JSON.stringify(c))throw new Error('클립 또는 프로젝트가 변경되었습니다.');change(detachMotion(current.current,c.id,time,sample));seek(time);}catch(e){fail(e);}};
   if(!window.studio)return <div className="browser-fallback"><h1>SLU Studio</h1><p>데스크톱 앱에서 실행하세요. Windows 실행 파일 또는 npm run dev로 열 수 있습니다.</p></div>;
   return <div className="app-shell" style={{'--timeline-height':`${timelineHeight}px`} as React.CSSProperties} onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();}} onDragEnter={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();setDraggingFiles(true);}}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setDraggingFiles(false);}} onDrop={e=>{e.preventDefault();setDraggingFiles(false);if(e.dataTransfer.files.length){const paths=[...e.dataTransfer.files].map(f=>window.studio.getPathForFile(f)).filter(Boolean);if(paths.length)void importAssets(paths);}}}>
     <header className="app-header"><div className="brand"><img className="brand-mark" src={new URL('./assets/studio-icon.svg',import.meta.url).href} alt=""/><strong>SLU Studio</strong><span className="brand-version" aria-label="앱 버전">v{system?.version||buildVersion}</span></div><div className="header-divider"/><div className="dropdown-wrap"><button className="text-button file-menu-button" onClick={()=>setFileMenu(v=>!v)}>프로젝트<ChevronDown size={13}/></button>{fileMenu&&<><div className="dropdown-dismiss" onClick={()=>setFileMenu(false)}/><div className="dropdown project-menu"><button onClick={()=>{setFileMenu(false);create();}}><FilePlus2 size={15}/>새 프로젝트<kbd>Ctrl N</kbd></button><button onClick={()=>{setFileMenu(false);void open();}}><FolderOpen size={15}/>프로젝트 열기<kbd>Ctrl O</kbd></button><button onClick={()=>{setFileMenu(false);void save();}}><Save size={15}/>저장<kbd>Ctrl S</kbd></button><button onClick={()=>{setFileMenu(false);void save(true);}}><Save size={15}/>다른 이름으로 저장</button><button onClick={()=>{setFileMenu(false);void collect();}}><FolderOpen size={15}/>{"\uD504\uB85C\uC81D\uD2B8 \uBAA8\uC544 \uC800\uC7A5"}</button><button onClick={()=>{setFileMenu(false);void showRecoveries();}}><FolderOpen size={15}/>복구 기록</button></div></>}</div><div className="project-title"><input aria-label="프로젝트 이름" value={project.name} maxLength={120} onChange={e=>change(p=>({...p,name:e.target.value}),true,{coalesce:e.currentTarget})}/><span title={projectPath?(dirty?`${projectPath}\n이 파일에는 아직 저장하지 않은 변경 사항이 있습니다. Ctrl+S로 저장하세요. (자동 저장본은 따로 있습니다.)`:projectPath):'아직 프로젝트 파일로 저장하지 않았습니다. Ctrl+S로 저장하세요.'} className={dirty?'unsaved':''} data-autosaved={autoSaved}>{importing?<><LoaderCircle size={10} className="spin"/>미디어 분석 중</>:projectPath&&!dirty?<><Check size={10}/>저장됨</>:projectPath&&dirty&&autoSaved?<>● 저장 안 한 변경 있음</>:autoSaved?<><Check size={10}/>자동 저장됨</>:<>● {dirty?'변경 사항 있음':'새 프로젝트'}</>}</span></div><div className="header-actions"><div className="undo-buttons"><button className="icon-button" title="실행 취소 (Ctrl+Z)" disabled={!canUndo} onClick={()=>{setPlaying(false);undo();}}><Undo2 size={17}/></button><button className="icon-button" title="다시 실행 (Ctrl+Shift+Z)" disabled={!canRedo} onClick={()=>{setPlaying(false);redo();}}><Redo2 size={17}/></button></div><span className="header-divider"/><button className="icon-button" title="프로젝트 저장 (Ctrl+S)" onClick={()=>void save()}><Save size={17}/></button><button className="icon-button" title="키보드 단축키" onClick={()=>setModal('shortcuts')}><Keyboard size={18}/></button>{jobsToShow&&<button className={`text-button jobs-button ${running?'active':''}`} onClick={()=>setJobsOpen(v=>!v)}>{running?<LoaderCircle size={13} className="spin"/>:<Activity size={13}/>}작업{running?` ${running}`:''}</button>}<button className="button primary export-button" title={!project.clips.length?'타임라인에 클립을 넣으면 내보낼 수 있습니다.':exporting?'내보내는 중입니다. 끝난 뒤 다시 내보낼 수 있습니다.':'내보내기 (Ctrl+E)'} disabled={!project.clips.length||exporting} onClick={()=>{setPlaying(false);setModal('export');}}>내보내기<ArrowUpRight size={16}/></button></div></header>
-    <main className="workspace"><Library onReplaceCaptions={replaceCaptions} captionTools={{scope:captionScope.some(c=>selected.includes(c.id))?'selected':'all',count:captionScope.length,syncBusy:jobs.some(j=>j.type==='caption-sync'&&j.status==='running'),onSync:()=>{if(!captionScope.length){notify('싱크할 자막이 없습니다.');return;}setModal('caption-sync');},onSplit:splitCaptions,onMerge:mergeCaptions,onSelectAll:()=>{const all=captionTargets(current.current,[]).map(c=>c.id);if(!all.length){notify('자막이 없습니다.');return;}setSelected(all);}}} onAddTransition={kind=>void addTransition(kind)} transitionCanAdd={!!cut&&!transitionBusy&&!project.tracks.find(t=>t.id===cut[0].trackId)?.locked} project={project} tab={tab} setTab={setTab} onImport={()=>void importAssets()} onAddMedia={addMedia} onSelectMedia={sourceSelect} activeMediaId={sourceMedia?.id} onCaptionEditStart={checkpoint} onUpdateCaption={(id,text)=>change(p=>({...p,clips:p.clips.map(c=>c.id===id&&!p.tracks.find(t=>t.id===c.trackId)?.locked?editCaptionText(c,text):c)}),false)} onAddText={addText} onImportSubtitles={()=>void importSubtitles()} onExportSubtitles={()=>void exportSubtitles()} onTranscribe={showTranscribe} selected={selected} onSelect={id=>setSelected([id])} seek={seek} proxy={proxy} setProxy={setProxy} quality={quality} setQuality={setQuality} onHelp={runHelp} onRemoveMedia={id=>{if(project.clips.some(c=>clipMediaIds(c).includes(id))){notify('타임라인에서 사용 중인 미디어입니다. 클립을 먼저 삭제하세요.');return;}change(p=>({...p,media:p.media.filter(m=>m.id!==id)}));}} onProxy={m=>void startProxy(m)}/><div className="monitor-area"><div className="monitor-tabs"><button className={monitorMode==='timeline'?'active':''} aria-pressed={monitorMode==='timeline'} onClick={()=>setMonitorMode('timeline')}>프로그램</button><button className={monitorMode==='source'?'active':''} aria-pressed={monitorMode==='source'} disabled={!sourceMedia} title={sourceMedia?undefined:'미디어 탭에서 파일을 누르면 원본을 볼 수 있습니다.'} onClick={()=>{setPlaying(false);setMonitorMode('source');}}>소스{sourceMedia?` · ${sourceMedia.name}`:''}</button></div><div className="monitor-program" style={{display:monitorMode==='timeline'?'flex':'none'}}><Preview seekId={seekId} onTimeUpdate={transportTime} onEnded={()=>setPlaying(false)} onTransformStart={at=>{if(playing)seek(at);else setPlaying(false);checkpoint();transformBase.current=current.current;}} onTransformCancel={()=>{const base=transformBase.current;if(base)change(()=>base,false);}} onTransform={transformClip} onDeselect={()=>setSelected([])} project={project} time={time} playing={playing} onPlay={play} onSeek={seek} onImport={()=>void importAssets()} selected={selected} onSelect={id=>setSelected([id])} proxy={proxy} quality={quality} onProxy={m=>void startProxy(m)} previewFailures={previewFailures} onMediaReady={previewReady} onError={(message,media)=>notify(message,'error',media)}/></div>{sourceMedia&&<div className="monitor-source" style={{display:monitorMode==='source'?'flex':'none'}}><SourceMonitor media={project.media.find(m=>m.id===sourceMedia.id)||sourceMedia} active={monitorMode==='source'&&!modal} proxy={proxy} fps={project.fps} onAdd={addSourceRange} onMediaReady={previewReady} preparationFailure={previewFailures[previewSourceKey(project.media.find(m=>m.id===sourceMedia.id)||sourceMedia)]?.message} onProxy={()=>void startProxy(project.media.find(m=>m.id===sourceMedia.id)||sourceMedia)}/></div>}</div><Inspector onSelectClips={setSelected} onMatchLoudness={()=>void startLoudness()} loudnessBusy={loudnessBusy} onUncombine={()=>uncombine()} selectedTransitionId={selectedTransitionId} onUpdateTransition={updateTransition} onRemoveTransition={removeTransition} project={project} change={change} checkpoint={checkpoint} selected={selected} time={time} onDetach={detachAudio} onSeek={seek} onFreeze={showFreeze} onReverse={()=>void startReverse()} onRestoreReversal={undoReversal} reverseBusy={jobs.some(j=>j.type==='reverse'&&j.status==='running'&&jobContexts.current.get(j.id)?.clip?.id===selected[0])}/></main>
+    <main className="workspace"><Library onReplaceCaptions={replaceCaptions} captionTools={{scope:captionScope.some(c=>selected.includes(c.id))?'selected':'all',count:captionScope.length,syncBusy:jobs.some(j=>j.type==='caption-sync'&&j.status==='running'),onSync:()=>{if(!captionScope.length){notify('싱크할 자막이 없습니다.');return;}setModal('caption-sync');},onSplit:splitCaptions,onMerge:mergeCaptions,onSelectAll:()=>{const all=captionTargets(current.current,[]).map(c=>c.id);if(!all.length){notify('자막이 없습니다.');return;}setSelected(all);}}} onAddTransition={kind=>void addTransition(kind)} transitionCanAdd={!!cut&&!transitionBusy&&!project.tracks.find(t=>t.id===cut[0].trackId)?.locked} project={project} tab={tab} setTab={setTab} onImport={()=>void importAssets()} onAddMedia={addMedia} onSelectMedia={sourceSelect} activeMediaId={sourceMedia?.id} onCaptionEditStart={checkpoint} onUpdateCaption={(id,text)=>change(p=>({...p,clips:p.clips.map(c=>c.id===id&&!p.tracks.find(t=>t.id===c.trackId)?.locked?editCaptionText(c,text):c)}),false)} onAddText={addText} onImportSubtitles={()=>void importSubtitles()} onExportSubtitles={()=>void exportSubtitles()} onTranscribe={showTranscribe} selected={selected} onSelect={id=>setSelected([id])} seek={seek} proxy={proxy} setProxy={setProxy} quality={quality} setQuality={setQuality} onHelp={runHelp} onRemoveMedia={id=>{if(project.clips.some(c=>clipMediaIds(c).includes(id))){notify('타임라인에서 사용 중인 미디어입니다. 클립을 먼저 삭제하세요.');return;}change(p=>({...p,media:p.media.filter(m=>m.id!==id)}));}} onProxy={m=>void startProxy(m)}/><div className="monitor-area"><div className="monitor-tabs"><button className={monitorMode==='timeline'?'active':''} aria-pressed={monitorMode==='timeline'} onClick={()=>setMonitorMode('timeline')}>프로그램</button><button className={monitorMode==='source'?'active':''} aria-pressed={monitorMode==='source'} disabled={!sourceMedia} title={sourceMedia?undefined:'미디어 탭에서 파일을 누르면 원본을 볼 수 있습니다.'} onClick={()=>{setPlaying(false);setMonitorMode('source');}}>소스{sourceMedia?` · ${sourceMedia.name}`:''}</button></div><div className="monitor-program" style={{display:monitorMode==='timeline'?'flex':'none'}}><Preview onEnhance={showEnhancement} enhancementBusy={jobs.some(job=>(job.type==='enhance'||job.type==='enhancement-install')&&job.status==='running')} seekId={seekId} onTimeUpdate={transportTime} onEnded={()=>setPlaying(false)} onTransformStart={at=>{if(playing)seek(at);else setPlaying(false);checkpoint();transformBase.current=current.current;}} onTransformCancel={()=>{const base=transformBase.current;if(base)change(()=>base,false);}} onTransform={transformClip} onDeselect={()=>setSelected([])} project={project} time={time} playing={playing} onPlay={play} onSeek={seek} onImport={()=>void importAssets()} selected={selected} onSelect={id=>setSelected([id])} proxy={proxy} quality={quality} onProxy={m=>void startProxy(m)} previewFailures={previewFailures} onMediaReady={previewReady} onError={(message,media)=>notify(message,'error',media)}/></div>{sourceMedia&&<div className="monitor-source" style={{display:monitorMode==='source'?'flex':'none'}}><SourceMonitor media={project.media.find(m=>m.id===sourceMedia.id)||sourceMedia} active={monitorMode==='source'&&!modal} proxy={proxy} fps={project.fps} onAdd={addSourceRange} onMediaReady={previewReady} preparationFailure={previewFailures[previewSourceKey(project.media.find(m=>m.id===sourceMedia.id)||sourceMedia)]?.message} onProxy={()=>void startProxy(project.media.find(m=>m.id===sourceMedia.id)||sourceMedia)}/></div>}</div><Inspector onSelectClips={setSelected} onMatchLoudness={()=>void startLoudness()} loudnessBusy={loudnessBusy} onUncombine={()=>uncombine()} selectedTransitionId={selectedTransitionId} onUpdateTransition={updateTransition} onRemoveTransition={removeTransition} project={project} change={change} checkpoint={checkpoint} selected={selected} time={time} onDetach={detachAudio} onSeek={seek} onEnhance={()=>showEnhancement()} onRestoreEnhancement={undoEnhancement} enhancementBusy={jobs.some(j=>j.type==='enhance'&&j.status==='running'&&jobContexts.current.get(j.id)?.clip?.id===selected[0]&&jobContexts.current.get(j.id)?.session===projectSession.current)} onCutout={showCutout} onRestoreCutout={undoCutout} cutoutBusy={jobs.some(j=>j.type==='cutout'&&j.status==='running'&&jobContexts.current.get(j.id)?.clip?.id===selected[0]&&jobContexts.current.get(j.id)?.session===projectSession.current)} onStabilize={showStabilize} onFreeze={showFreeze} onTrack={showTracking} onDetachMotion={()=>void removeTracking()} onResetMotion={()=>void removeTracking(true)} onReconnectTracking={()=>void reconnectTracking()} reconnectBusy={reconnectStarting||jobs.some(j=>j.type==='relink'&&j.status==='running'&&jobContexts.current.get(j.id)?.reconnect?.analysis.id===project.clips.find(c=>c.id===selected[0])?.motionBinding?.analysisId)} onRestoreStabilization={undoStabilization} onReverse={()=>void startReverse()} onRestoreReversal={undoReversal} reverseBusy={jobs.some(j=>j.type==='reverse'&&j.status==='running'&&jobContexts.current.get(j.id)?.clip?.id===selected[0])}/></main>
     <div className="panel-divider" role="separator" aria-label="타임라인 높이 조절" onPointerDown={resizeTimeline}/>
-    <Timeline onMatchLoudness={()=>void startLoudness()} loudnessBusy={loudnessBusy} onDropFiles={dropFiles} onCombine={()=>void startCombine()} onUncombine={uncombine} combineBusy={combineBusy} selectedTransitionId={selectedTransitionId} onSelectTransition={selectTransition} onAddTransition={(from,to,kind='dissolve')=>void addTransition(kind,from,to)} project={project} change={change} checkpoint={checkpoint} selected={selected} setSelected={ids=>{setSelected(ids);if(ids.length)setMonitorMode('timeline');}} time={time} seek={seek} addMedia={addMedia} addTrack={addTrack} split={split} remove={remove} duplicate={duplicate} copy={copy} detach={detachAudio} playing={playing} ripple={ripple} setRipple={setRipple} zoom={zoom} setZoom={setZoom}/>
-    {modal==='freeze'&&freezeTarget&&<FreezeDialog name={freezeTarget.media.name} sourceTime={freezeTarget.sourceTime} fps={project.fps} onClose={closeModal} onApply={startFreeze}/>}
-    {modal==='export'&&<ExportDialog project={project} system={system} onClose={closeModal} onExport={startExport}/>}{modal==='caption-sync'&&<CaptionSyncDialog count={captionScope.length} system={system} modelBusy={jobs.some(j=>j.type==='model'&&j.status==='running')} onClose={closeModal} onInstall={model=>void installModel(model)} onInstallEngine={()=>void installSpeechEngine()} onStart={startCaptionSync}/>}{modal==='transcribe'&&transcribeTarget&&<TranscribeDialog {...transcribeTarget} system={system} modelBusy={jobs.some(j=>j.type==='model'&&j.status==='running')} onClose={closeModal} onInstall={model=>void installModel(model)} onInstallEngine={()=>void installSpeechEngine()} onTranscribe={startTranscribe}/>}{modal==='shortcuts'&&<ShortcutDialog onClose={closeModal} onHelp={runHelp}/>}
+    <Timeline onMatchLoudness={()=>void startLoudness()} loudnessBusy={loudnessBusy} onEnhance={showEnhancement} enhancementBusy={jobs.some(job=>(job.type==='enhance'||job.type==='enhancement-install')&&job.status==='running')} onDropFiles={dropFiles} onCombine={()=>void startCombine()} onUncombine={uncombine} combineBusy={combineBusy} selectedTransitionId={selectedTransitionId} onSelectTransition={selectTransition} onAddTransition={(from,to,kind='dissolve')=>void addTransition(kind,from,to)} project={project} change={change} checkpoint={checkpoint} selected={selected} setSelected={ids=>{setSelected(ids);if(ids.length)setMonitorMode('timeline');}} time={time} seek={seek} addMedia={addMedia} addTrack={addTrack} split={split} remove={remove} duplicate={duplicate} copy={copy} detach={detachAudio} playing={playing} ripple={ripple} setRipple={setRipple} zoom={zoom} setZoom={setZoom}/>
+    {modal==='track'&&trackingTarget&&<TrackingDialog key={trackingTarget.id} target={trackingTarget.target} project={project} onClose={closeModal} onValidate={validateTracking} onApply={applyTrackingResult} onJobStarted={id=>trackingDialogJobs.current.add(id)} onProxy={media=>void startProxy(media)}/>}
+    {modal==='freeze'&&freezeTarget&&<FreezeDialog name={freezeTarget.media.name} sourceTime={freezeTarget.sourceTime} fps={project.fps} onClose={closeModal} onApply={startFreeze}/>}{modal==='cutout'&&cutoutTarget&&<CutoutDialog {...cutoutTarget} onClose={()=>setModal(null)} onApply={startCutout}/>}
+    {modal==='enhance'&&enhancementTarget&&enhancementTarget.session===projectSession.current&&matchesMediaSource(project,enhancementTarget.media)&&<EnhancementDialog key={enhancementTarget.clip.id+'-'+enhancementTarget.session} {...enhancementTarget} media={project.media.find(m=>m.id===enhancementTarget.media.id)||enhancementTarget.media} onClose={closeModal} onValidate={validateEnhancement} onApply={startEnhancement} onPrepareSource={()=>void startProxy(enhancementTarget.media)}/>}
+    {modal==='stabilize'&&stabilizeTarget&&<StabilizationDialog {...stabilizeTarget} onClose={closeModal} onApply={startStabilize}/>}{modal==='export'&&<ExportDialog project={project} system={system} onClose={closeModal} onExport={startExport}/>}{modal==='caption-sync'&&<CaptionSyncDialog count={captionScope.length} system={system} modelBusy={jobs.some(j=>j.type==='model'&&j.status==='running')} onClose={closeModal} onInstall={model=>void installModel(model)} onInstallEngine={()=>void installSpeechEngine()} onStart={startCaptionSync}/>}{modal==='transcribe'&&transcribeTarget&&<TranscribeDialog {...transcribeTarget} system={system} modelBusy={jobs.some(j=>j.type==='model'&&j.status==='running')} onClose={closeModal} onInstall={model=>void installModel(model)} onInstallEngine={()=>void installSpeechEngine()} onTranscribe={startTranscribe}/>}{modal==='shortcuts'&&<ShortcutDialog onClose={closeModal} onHelp={runHelp}/>}
     {recovery&&<Modal title="작업을 이어서 할까요?" subtitle="이전 자동 저장 프로젝트가 있습니다." dismissable={false} onClose={()=>setRecovery(null)}><div className="recovery-card"><FilmIcon/><div><h3>{recovery.name}</h3><p>{recovery.clips.length} 클립 · {recovery.media.length} 미디어</p><small>{new Date(recovery.updatedAt).toLocaleString('ko-KR')}</small></div></div><div className="modal-actions"><button className="button secondary" onClick={()=>setRecovery(null)}>새로 시작</button><button className="button primary" onClick={()=>{reset(recovery);restoreProjectPath(recovery.id);setSavedStamp('');setRecovery(null);notify('자동 저장한 프로젝트를 복원했습니다.');}}>작업 이어서 열기</button></div></Modal>}
     {modal==='recoveries'&&<Modal title="복구 기록" onClose={closeModal}><div className="recovery-list">{recoveries.map(item=><button key={item.id} onClick={()=>void loadArchived(item.id)}><b>{item.name}</b><span>{new Date(item.updatedAt).toLocaleString('ko-KR')} · {item.clips} 클립</span></button>)}{!recoveries.length&&<p className="functional-note">저장된 복구 기록 없음</p>}</div><div className="modal-actions"><button className="button secondary" onClick={closeModal}>닫기</button></div></Modal>}
-    {jobsOpen&&<JobsPanel jobs={jobs} onClose={()=>setJobsOpen(false)} onCancel={id=>{void window.studio.cancelJob(id).catch(fail);}} onReveal={path=>{void window.studio.showInFolder(path).catch(fail);}}/>}
+    {/* The tracking and enhancement dialogs are wide and show their own progress: the panel would sit on their controls. */}
+    {jobsOpen&&modal!=='track'&&modal!=='enhance'&&<JobsPanel jobs={jobs} onClose={()=>setJobsOpen(false)} onCancel={id=>{void window.studio.cancelJob(id).catch(fail);}} onReveal={path=>{void window.studio.showInFolder(path).catch(fail);}}/>}
     <div className="toast-stack" aria-live="polite">{toasts.map(t=><div className={`toast toast-${t.kind}`} key={t.id}>{t.kind==='error'?<span className="toast-error-mark">!</span>:<Check size={15}/>}<span>{t.text}</span><button title="알림 닫기" onClick={()=>setToasts(v=>v.filter(x=>x.id!==t.id))}><X size={13}/></button></div>)}</div>
     {draggingFiles&&<div className="drop-overlay"><div><FolderOpen size={35}/><h2>미디어를 여기에 놓으세요</h2><p>영상, 사진, 음악을 프로젝트로 가져옵니다. 아래 타임라인 트랙에 놓으면 그 위치에 바로 배치됩니다.</p></div></div>}
   </div>;

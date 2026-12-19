@@ -12,7 +12,7 @@ import {SNAP_DISTANCE,handleCursor,regionBounds,regionCenter,rotationTransform,s
 import {publishPlayhead,subscribePlayhead} from './playhead-clock';
 import './preview/gpu-preview.css';
 
-interface PreviewProps {project:Project;time:number;playing:boolean;onPlay:()=>void;onSeek:(time:number)=>void;onImport:()=>void;selected:string[];onSelect:(id:string)=>void;proxy:boolean;quality:number;onProxy:(media:MediaAsset)=>void;onError:(message:string,media?:MediaAsset)=>void;onMediaReady?:(media:MediaAsset)=>void;previewFailures?:Record<string,{message:string}>;seekId?:number;onTimeUpdate?:(time:number)=>void;onEnded?:()=>void;onTransformStart?:(time:number)=>void;onTransformCancel?:()=>void;onTransform?:(id:string,values:TransformPatch,time:number)=>void;onDeselect?:()=>void}
+interface PreviewProps {project:Project;time:number;playing:boolean;onPlay:()=>void;onSeek:(time:number)=>void;onImport:()=>void;selected:string[];onSelect:(id:string)=>void;proxy:boolean;quality:number;onProxy:(media:MediaAsset)=>void;onError:(message:string,media?:MediaAsset)=>void;onMediaReady?:(media:MediaAsset)=>void;previewFailures?:Record<string,{message:string}>;seekId?:number;onTimeUpdate?:(time:number)=>void;onEnded?:()=>void;onTransformStart?:(time:number)=>void;onTransformCancel?:()=>void;onTransform?:(id:string,values:TransformPatch,time:number)=>void;onDeselect?:()=>void;onEnhance?:(clipId:string)=>void;enhancementBusy?:boolean}
 export type TransformPatch=Partial<Pick<Keyframe,'x'|'y'|'scale'|'rotation'>>;
 interface DragState {id:string;pointer:number;mode:'move'|Handle;time:number;transition:boolean;from:Point;last:Point;clientX:number;clientY:number;state:Keyframe;geometry:Geometry;bounds:Box;dragScale:number;started:boolean;angle:number;collapse:boolean}
 interface Issue {media?:MediaAsset;message:string;preparation?:boolean}
@@ -21,6 +21,7 @@ export default function Preview(props:PreviewProps){
   const wrap=useRef<HTMLDivElement>(null),stage=useRef<HTMLDivElement>(null),overlay=useRef<HTMLCanvasElement>(null),runtime=useRef<PreviewRuntime|undefined>(undefined);
   const current=useRef(props);current.current=props;
   const [size,setSize]=useState({width:640,height:360}),[muted,setMuted]=useState(false),[stats,setStats]=useState<PreviewStats>(),[issues,setIssues]=useState<Issue[]>([]);
+  const [context,setContext]=useState<{id:string;x:number;y:number}|null>(null);
   const drag=useRef<DragState|undefined>(undefined);
   // While playing, the scrub bar follows every displayed frame rather than the 10 Hz time state.
   const scrub=useRef<HTMLInputElement>(null),live=useRef<number|null>(null);
@@ -34,7 +35,7 @@ export default function Preview(props:PreviewProps){
   useLayoutEffect(()=>{runtime.current?.setOptions(proxy,quality,muted,selected);},[proxy,quality,muted,selected]);
   useLayoutEffect(()=>{runtime.current?.setTransport(time,playing,seekId);},[time,playing,seekId]);
   useLayoutEffect(()=>{const element=wrap.current;if(!element)return;const observer=new ResizeObserver(entries=>{const rect=entries[0].contentRect;setSize({width:Math.max(1,rect.width-32),height:Math.max(1,rect.height-24)});});observer.observe(element);return()=>observer.disconnect();},[]);
-  useLayoutEffect(()=>{setIssues([]);},[project.id]);
+  useLayoutEffect(()=>{setIssues([]);setContext(null);},[project.id]);
   useLayoutEffect(()=>{const host=wrap.current,frame=stage.current;if(!host||!frame)return;const outer=host.getBoundingClientRect(),inner=frame.getBoundingClientRect();runtime.current?.setViewport({width:host.clientWidth,height:host.clientHeight,left:inner.left-outer.left-host.clientLeft,top:inner.top-outer.top-host.clientTop,scale:inner.width/Math.max(1,project.width)});},[size.width,size.height,project.width,project.height]);
   const preparationIssues:Issue[]=project.media.filter(media=>needsPreviewProxy(media)&&props.previewFailures?.[previewSourceKey(media)]&&project.clips.some(clip=>clip.mediaId===media.id)).map(media=>({media,message:props.previewFailures![previewSourceKey(media)].message,preparation:true}));
   const displayedIssues=[...issues,...preparationIssues];
@@ -60,9 +61,26 @@ export default function Preview(props:PreviewProps){
     if(state.mode==='move'){let delta:Point=[point[0]-state.from[0],point[1]-state.from[1]],guides:Guide[]=[];if(!event.ctrlKey&&!state.transition)({delta,guides}=snapMove(state.bounds,delta,project.width,project.height,SNAP_DISTANCE*unit()));runtime.current?.setGuides(guides);transform(state.id,{x:clamp(state.state.x+delta[0]/state.dragScale,-16384,16384),y:clamp(state.state.y+delta[1]/state.dragScale,-16384,16384)},state.time);}
     else if(state.mode==='rotate'){state.angle+=sweepAngle(regionCenter(state.geometry),state.last,point);state.last=point;transform(state.id,rotationTransform(state.geometry,state.state,snapRotation(state.state.rotation+state.angle,event.shiftKey?15:undefined),state.dragScale),state.time);}
     else transform(state.id,scaleTransform(state.geometry,state.state,state.from,point,state.dragScale),state.time);};
+  useEffect(()=>{
+    if(!context)return;
+    const close=()=>setContext(null);
+    const key=(event:KeyboardEvent)=>{if(event.key==='Escape')close();};
+    window.addEventListener('keydown',key);window.addEventListener('resize',close);
+    return()=>{window.removeEventListener('keydown',key);window.removeEventListener('resize',close);};
+  },[context]);
+  const openContext=(event:React.MouseEvent)=>{
+    event.preventDefault();event.stopPropagation();
+    const target=runtime.current?.pick(...getPoint(event));
+    if(!target||project.media.find(media=>media.id===target.clip.mediaId)?.kind!=='video'){setContext(null);return;}
+    onSelect(target.clip.id);
+    setContext({id:target.clip.id,x:Math.max(0,Math.min(event.clientX,innerWidth-235)),y:Math.max(0,Math.min(event.clientY,innerHeight-50))});
+  };
+  const contextClip=project.clips.find(clip=>clip.id===context?.id);
+  const contextDisabled=props.enhancementBusy||project.tracks.find(track=>track.id===contextClip?.trackId)?.locked||
+    (!contextClip?.enhancement&&(!!contextClip?.cutout||!!project.media.find(media=>media.id===contextClip?.mediaId)?.hasAlpha));
   const seekFrame=(direction:number)=>onSeek(clamp((Math.floor((runtime.current?.time()??time)*project.fps+1e-7)+direction)/project.fps,0,duration));
   return <section className="preview-panel gpu-preview-panel" aria-label="프로그램 모니터">
-    <div className="preview-wrap gpu-preview-wrap" ref={wrap} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={event=>{const state=drag.current;if(state?.pointer===event.pointerId&&state.collapse&&!state.started)onSelect(state.id);endDrag(event);hover(event);}} onPointerCancel={endDrag} onLostPointerCapture={endDrag} onPointerLeave={event=>{if(!drag.current)event.currentTarget.style.cursor='';}}>
+    <div className="preview-wrap gpu-preview-wrap" ref={wrap} onContextMenu={openContext} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={event=>{const state=drag.current;if(state?.pointer===event.pointerId&&state.collapse&&!state.started)onSelect(state.id);endDrag(event);hover(event);}} onPointerCancel={endDrag} onLostPointerCapture={endDrag} onPointerLeave={event=>{if(!drag.current)event.currentTarget.style.cursor='';}}>
       <div className="preview-gpu-stage" ref={stage} style={{width:Math.max(1,project.width*scale),height:Math.max(1,project.height*scale)}} tabIndex={0} aria-label="영상 캔버스"/>
       <canvas className="gpu-preview-selection" ref={overlay} aria-hidden="true"/>
       {!project.clips.length&&<div className="gpu-empty"><Film size={26}/><span>타임라인에 클립을 추가하세요</span><button className="button secondary" onClick={onImport}><FolderPlus size={15}/>가져오기</button></div>}
@@ -71,5 +89,6 @@ export default function Preview(props:PreviewProps){
     </div>
     <input ref={scrub} className="gpu-preview-scrub" type="range" aria-label="미리보기 재생 위치" min={0} max={Math.max(duration,.001)} step={1/project.fps} value={Math.min(playing&&live.current!==null?live.current:time,duration)} disabled={!duration} onChange={event=>onSeek(Number(event.target.value))}/>
     <div className="transport"><div className="timecode"><ProgramTimecodeInput key={`${project.id}:${project.fps}`} time={Math.min(time,duration)} fps={project.fps} duration={duration} onSeek={onSeek} onBeginEdit={()=>{const at=clamp(runtime.current?.time()??time,0,duration);if(playing)onSeek(at);return at;}} onFinish={()=>stage.current?.focus({preventScroll:true})}/><span> / {formatProgramTimecode(duration,project.fps)}</span></div><div className="transport-buttons"><button className="icon-button" title="처음으로 (Home)" onClick={()=>onSeek(0)}><SkipBack size={15}/></button><button className="icon-button" title="이전 프레임 (←)" onClick={()=>seekFrame(-1)}><ChevronLeft size={16}/></button><button className="play-button" title={playing?'일시 정지 (Space)':'재생 (Space)'} disabled={!duration} onClick={()=>{void runtime.current?.resumeAudio();onPlay();}}>{playing?<Pause size={18} fill="currentColor"/>:<Play size={18} fill="currentColor"/>}</button><button className="icon-button" title="다음 프레임 (→)" onClick={()=>seekFrame(1)}><ChevronRight size={16}/></button><button className="icon-button" title="끝으로 (End)" onClick={()=>onSeek(duration)}><SkipForward size={15}/></button></div><div className="transport-right"><button className="icon-button" title={muted?'미리보기 소리 켜기':'미리보기 소리 끄기'} onClick={()=>setMuted(value=>!value)}>{muted?<VolumeX size={16}/>:<Volume2 size={16}/>}</button></div></div>
+    {context&&contextClip&&props.onEnhance&&<><div className="context-dismiss" onPointerDown={()=>setContext(null)}/><div className="timeline-context" role="menu" style={{left:context.x,top:context.y}}><button role="menuitem" disabled={contextDisabled} onClick={()=>{props.onEnhance?.(contextClip.id);setContext(null);}}>AI 화질 향상</button></div></>}
   </section>;
 }

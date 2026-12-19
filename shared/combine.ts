@@ -3,6 +3,8 @@ import {newClip,uid} from './project';
 import {audioTrackEnabled,visualTrackEnabled} from './effects';
 import {clipMediaIds} from './processing';
 import {walkClips} from './clip-tree';
+import {copyMotionBindings,motionSource} from './motion';
+import {resolveMotionSources} from './motion-sources';
 
 /** "합치기": selected clips are rendered into one transparent intermediate and replaced by a
  * single clip of it. The clip keeps the originals so "합치기 풀기" can put them back. */
@@ -26,16 +28,25 @@ export function planCombination(p:Project,ids:readonly string[]):CombinePlan {
   return {ids:clips.map(c=>c.id),start,end,visual,audio};
 }
 
-const selectionClips=(p:Project,wanted:ReadonlySet<string>,shift=0):Clip[]=>p.clips.filter(clip=>wanted.has(clip.id)).map(clip=>({...clip,start:clip.start+shift}));
+/** Snapshot external tracking sources before entering the compound's ID scope.
+ * Render inputs additionally move both source and follower clocks to zero. */
+function selectionClips(p:Project,wanted:ReadonlySet<string>,shift=0):Clip[]{
+  const lookup=new Map(p.clips.map(clip=>[clip.id,clip]));
+  return p.clips.filter(clip=>wanted.has(clip.id)).map(clip=>{
+    const result={...clip,start:clip.start+shift},binding=clip.motionBinding;if(!binding)return result;
+    const links=resolveMotionSources(p,binding,lookup).map(({sourceClipId,source})=>({sourceClipId:sourceClipId&&wanted.has(sourceClipId)?sourceClipId:undefined,source:{...motionSource(source as Clip),start:source.start+shift}}));
+    return {...result,motionBinding:{...binding,...links[0],segments:links.length>1?links.slice(1):undefined}};
+  });
+}
 
 /** The selected clips alone, starting at zero, as the render input. Tracks keep their hidden and
  * muted state, so the result is what the user currently sees and hears. */
 export function combinationProject(p:Project,ids:readonly string[]):Project {
   const plan=planCombination(p,ids),wanted=new Set(plan.ids);
   const clips=selectionClips(p,wanted,-plan.start);
-  const used=new Set(clips.map(c=>c.trackId)),media=new Set(clips.flatMap(clipMediaIds));
+  const used=new Set(clips.map(c=>c.trackId)),media=new Set(clips.flatMap(clipMediaIds)),analyses=new Set([...walkClips(clips)].flatMap(c=>c.motionBinding?[c.motionBinding.analysisId]:[]));
   const tracks=p.tracks.filter(t=>used.has(t.id)).map(t=>({...t,locked:false}));
-  return {...p,media:p.media.filter(m=>media.has(m.id)),tracks,clips,transitions:(p.transitions||[]).filter(t=>wanted.has(t.fromClipId)&&wanted.has(t.toClipId)),fileReferences:undefined};
+  return {...p,media:p.media.filter(m=>media.has(m.id)),tracks,clips,transitions:(p.transitions||[]).filter(t=>wanted.has(t.fromClipId)&&wanted.has(t.toClipId)),motionPaths:p.motionPaths?.filter(a=>analyses.has(a.id)),fileReferences:undefined};
 }
 
 /** Replace the combined clips by one clip of the rendered media, if they are exactly as rendered. */
@@ -75,7 +86,7 @@ export function uncombineClip(p:Project,clipId:string):{project:Project;ids:stri
   const shift=clip.start-compound.start-(clip.speedCurve?0:clip.in/clip.speed);
   const remaining=p.clips.filter(c=>c.id!==clip.id),taken=new Set(remaining.map(c=>c.id));
   const ids=new Map(compound.clips.map(c=>[c.id,taken.has(c.id)?uid():c.id]));
-  const restored=compound.clips.map(c=>({...structuredClone(c),id:ids.get(c.id)!,start:c.start+shift}));
+  const restored=copyMotionBindings({...p,clips:compound.clips},compound.clips.map(c=>({...structuredClone(c),id:ids.get(c.id)!,start:c.start+shift})),ids,shift);
   if(restored.some(c=>c.start<-1e-9||c.start+c.duration>86400))throw new Error('원래 클립을 놓을 타임라인 공간이 없습니다. 합친 클립을 옮긴 뒤 다시 시도하세요.');
   for(const c of restored)c.start=Math.max(0,c.start);
   let tracks=[...p.tracks],insert=tracks.findIndex(t=>t.id===clip.trackId)+1;
